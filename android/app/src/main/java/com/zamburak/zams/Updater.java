@@ -133,7 +133,6 @@ final class Updater {
         rv.setOnClickPendingIntent(R.id.h_sub, openIntent(ctx, 111));
         rv.setOnClickPendingIntent(R.id.empty, openIntent(ctx, 112));
         rv.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx));
-        rv.setViewVisibility(R.id.empty, View.VISIBLE);
         m.updateAppWidget(id, rv);
     }
 

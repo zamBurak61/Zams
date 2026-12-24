@@ -96,7 +96,8 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:padding="16dp"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
 </FrameLayout>
