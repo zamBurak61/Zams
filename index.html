@@ -88,7 +88,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 /* forms */
 .quick,.todo-form{display:flex;flex-wrap:wrap;gap:8px}
 .quick input[type=text],.todo-form input[type=text]{flex:1 1 180px;min-width:0}
-input[type=text],input[type=date],input[type=time],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px;max-width:100%}
+input[type=text],input[type=password],input[type=email],input[type=date],input[type=time],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px;max-width:100%}
 textarea{width:100%;min-height:70px;resize:vertical}
 .btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 14px;min-height:42px;font-weight:600}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -159,6 +159,20 @@ textarea{width:100%;min-height:70px;resize:vertical}
 .form textarea#tkMulti{min-height:150px;line-height:1.5;font:inherit}
 .field-hint{font-weight:400;font-size:12px;color:var(--muted);line-height:1.4}
 #tkMore .prep-card .chip{min-width:60px;justify-content:center}
+.pw{position:relative;display:block}
+.pw input{width:100%;padding-right:46px}
+.pw-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:42px;height:42px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;border-radius:8px}
+.pw-eye svg{width:20px;height:20px}
+.pw-eye .eye-off{display:none}
+.pw-eye[aria-pressed=true] .eye-on{display:none}
+.pw-eye[aria-pressed=true] .eye-off{display:block}
+.form label .pw{margin-top:0}
+.acct{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface)}
+.acct-row{display:flex;align-items:center;gap:12px;min-width:0}
+.acct-av{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700;font-size:17px;flex:none}
+.acct-txt{display:flex;flex-direction:column;min-width:0;font-size:13px}
+.acct-txt b{font-size:15px;overflow-wrap:anywhere}
+.acct .sh-actions{margin-top:12px}
 details.done-group summary{cursor:pointer;list-style:none}
 details.done-group summary::-webkit-details-marker{display:none}
 
@@ -306,7 +320,7 @@ img{max-width:100%}
     <p class="muted" style="margin:0">Ders programın ve yapılacakların bir arada. Telefonda ve bilgisayarda aynı hesapla gir, ikisinde de aynı veriyi gör.</p>
     <form id="authForm" autocomplete="on">
       <input type="email" id="auEmail" placeholder="E-posta" autocomplete="email" required>
-      <input type="password" id="auPass" placeholder="Şifre (en az 6 karakter)" autocomplete="current-password" minlength="6" required>
+      <div class="pw"><input type="password" id="auPass" placeholder="Şifre (en az 6 karakter)" autocomplete="current-password" minlength="6" required><button type="button" class="pw-eye" data-eye="auPass" aria-label="Şifreyi göster" aria-pressed="false"><svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button></div>
       <button class="btn primary" type="submit" id="auLogin">Giriş yap</button>
       <button class="btn" type="button" id="auSignup">Hesap oluştur</button>
     </form>
@@ -376,7 +390,7 @@ const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
 const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
 const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -524,6 +538,59 @@ $('#auSignup').onclick = async () => {
   if (error) return showAuth(error.message, true);
   if (!data.session) showAuth('Hesap oluşturuldu. E-postana gelen onay bağlantısına tıkla, sonra buradan giriş yap.');
 };
+const EYE_SVG = '<svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+const pwField = (id, ph, ac) => `<div class="pw"><input type="password" id="${id}" placeholder="${ph}" autocomplete="${ac}" minlength="6"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Şifreyi göster" aria-pressed="false">${EYE_SVG}</button></div>`;
+function bindEyes(root){
+  root.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
+    const inp = document.getElementById(b.dataset.eye); if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.setAttribute('aria-pressed', String(show));
+    b.setAttribute('aria-label', show ? 'Şifreyi gizle' : 'Şifreyi göster');
+  });
+}
+bindEyes(document);
+const authErr = m => /different from the old/i.test(m) ? 'Yeni şifre eskisinden farklı olmalı.'
+  : /at least 6|should be at least|weak/i.test(m) ? 'Şifre en az 6 karakter olmalı.'
+  : /invalid login|invalid_credentials|invalid/i.test(m) ? 'Mevcut şifre yanlış.'
+  : /rate|seconds/i.test(m) ? 'Çok sık denedin. Biraz bekleyip tekrar dene.'
+  : /network|fetch/i.test(m) ? 'Bağlanılamadı. İnternetini kontrol et.' : m;
+function openPassword(){
+  openSheet(`<div class="sh-head"><h3>Şifreyi değiştir</h3><button class="btn small ghost" data-close>Kapat</button></div>
+    <p class="sh-meta">${esc(USER && USER.email || '')}</p>
+    <div class="form">
+      <label class="full">Mevcut şifre${pwField('pwOld', 'Şu anki şifren', 'current-password')}</label>
+      <label class="full">Yeni şifre${pwField('pwNew', 'En az 6 karakter', 'new-password')}</label>
+      <label class="full">Yeni şifre (tekrar)${pwField('pwNew2', 'Yeni şifreyi tekrar yaz', 'new-password')}</label>
+    </div>
+    <p class="auth-msg err" id="pwMsg" role="status"></p>
+    <div class="sh-actions"><button class="btn primary" id="pwSave">Şifreyi değiştir</button></div>`, root => {
+    bindEyes(root);
+    const msg = t => { root.querySelector('#pwMsg').textContent = t || ''; };
+    const btn = root.querySelector('#pwSave');
+    setTimeout(() => { try { root.querySelector('#pwOld').focus(); } catch {} }, 60);
+    btn.onclick = async () => {
+      const old = val(root, 'pwOld'), nw = root.querySelector('#pwNew').value, nw2 = root.querySelector('#pwNew2').value;
+      if (!old) return msg('Mevcut şifreni yaz.');
+      if (nw.length < 6) return msg('Yeni şifre en az 6 karakter olmalı.');
+      if (nw !== nw2) return msg('Yeni şifreler birbirini tutmuyor.');
+      if (nw === old) return msg('Yeni şifre eskisinden farklı olmalı.');
+      if (!sb || !USER) return msg('Bağlantı yok. Uygulamayı yenileyip tekrar dene.');
+      btn.disabled = true; btn.textContent = 'Değiştiriliyor…'; msg('');
+      try {
+        const chk = await sb.auth.signInWithPassword({email: USER.email, password: old});
+        if (chk.error) throw chk.error;
+        const up = await sb.auth.updateUser({password: nw});
+        if (up.error) throw up.error;
+        closeSheet(); toast('Şifren değişti');
+      } catch (e) {
+        btn.disabled = false; btn.textContent = 'Şifreyi değiştir';
+        msg(authErr((e && e.message) || ''));
+      }
+    };
+    root.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
+  });
+}
 async function signOut(){
   try { localStorage.removeItem(CACHE_KEY); } catch {}
   closeSheet();
@@ -1497,8 +1564,10 @@ function openSettings(){
     ${tpls.length ? tpls.map(t => `<button class="tpl-row" data-tpl="${t.id}" style="${ccVar(t.cat)}"><i class="dot"></i><span class="mono">${DSHORT[t.day]} ${t.start}–${t.end}</span><span>${esc(t.title)}${t.location?` <span class="muted mono">${esc(placeTxt(t.location,t.campus))}</span>`:''}</span></button>`).join('') : '<p class="muted">Henüz sabit yok.</p>'}
     <div class="sh-actions"><button class="btn primary" id="tplAdd">Sabit ekle</button></div>
     <div class="sh-sec">Hesap</div>
-    <p class="muted" style="margin:0 0 8px">${esc(USER && USER.email || '')}</p>
-    <div class="sh-actions"><button class="btn" id="btnOut">Çıkış yap</button></div>
+    <div class="acct">
+      <div class="acct-row"><span class="acct-av" aria-hidden="true">${esc(((USER && USER.email) || '?').charAt(0).toLocaleUpperCase('tr'))}</span><span class="acct-txt"><span class="muted">Giriş yapılan hesap</span><b>${esc(USER && USER.email || '')}</b></span></div>
+      <div class="sh-actions"><button class="btn" id="btnPw">Şifreyi değiştir</button><button class="btn" id="btnOut">Çıkış yap</button></div>
+    </div>
     <p class="app-ver">Zam's ${APP_VERSION}</p>`, root => {
     root.querySelectorAll('.row-ed').forEach(row => {
       const id = row.dataset.cid, c = () => S.cats.find(x => x.id === id);
@@ -1541,6 +1610,7 @@ function openSettings(){
     root.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => openTemplateForm(S.templates.find(t => t.id === b.dataset.tpl)));
     root.querySelector('#tplAdd').onclick = () => openTemplateForm(null);
     root.querySelector('#btnOut').onclick = signOut;
+    root.querySelector('#btnPw').onclick = openPassword;
   });
 }
 
