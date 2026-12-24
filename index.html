@@ -156,6 +156,9 @@ textarea{width:100%;min-height:70px;resize:vertical}
 .prep-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .prep-tag{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 .app-ver{margin:22px 0 4px;text-align:center;font-size:12px;color:var(--muted);font-family:var(--f-mono)}
+.form textarea#tkMulti{min-height:150px;line-height:1.5;font:inherit}
+.field-hint{font-weight:400;font-size:12px;color:var(--muted);line-height:1.4}
+#tkMore .prep-card .chip{min-width:60px;justify-content:center}
 details.done-group summary{cursor:pointer;list-style:none}
 details.done-group summary::-webkit-details-marker{display:none}
 
@@ -373,7 +376,7 @@ const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
 const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
 const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -1259,6 +1262,22 @@ function slotsOn(ds, dur, excludeId){
   }
   return res;
 }
+/** One task per line; an optional leading time ("14:00" or "14:00-15:30") puts it on the calendar. */
+function parseLines(text){
+  const out = [];
+  for (let raw of String(text || '').split(/\r?\n/)){
+    let line = raw.replace(/^\s*(?:[-*•·–]\s+|\[\s?[xX ]?\]\s*|\d+[.)]\s+)/, '').trim();
+    if (!line) continue;
+    const m = line.match(/^(\d{1,2})[:.](\d{2})(?:\s*[-–—]\s*(\d{1,2})[:.](\d{2}))?\s+(.+)$/);
+    if (m && +m[1] < 24 && +m[2] < 60){
+      const start = pad(+m[1]) + ':' + m[2];
+      let end = m[3] != null && +m[3] < 24 && +m[4] < 60 ? pad(+m[3]) + ':' + m[4] : fromMin(Math.min(toMin(start) + 60, 23 * 60 + 59));
+      if (toMin(end) <= toMin(start)) end = fromMin(Math.min(toMin(start) + 60, 23 * 60 + 59));
+      out.push({title: m[5].trim(), start, end});
+    } else out.push({title: line});
+  }
+  return out.filter(l => l.title);
+}
 function openTaskForm(id, preset){
   const t = id ? S.todos.find(x => x.id === id) : null;
   if (id && !t) return;
@@ -1268,20 +1287,23 @@ function openTaskForm(id, preset){
     date: t ? (t.sched ? t.sched.date : (t.due || '')) : (S.tab === 'today' ? todayStr() : ''),
     time: t && t.sched ? t.sched.start : '',
     end: t && t.sched ? fromMin(Math.min(toMin(t.sched.start)+(t.dur||60), 23*60+59)) : '',
-    find: t && t.dur ? t.dur : 60
+    find: t && t.dur ? t.dur : 60,
+    mode: 'one', more: new Set(), moreOpen: false
   };
   if (preset){ if ('date' in preset) st.date = preset.date; if ('time' in preset){ st.time = preset.time; if (!preset.time) st.end = ''; } }
   const catChips = () => S.cats.map(c => `<button type="button" class="chip" data-cat="${esc(c.id)}" style="--cc:var(--${c.color})" aria-pressed="${st.cat===c.id}"><i class="dot"></i>${esc(c.name)}</button>`).join('');
   const isPrep = !!(t && t.prepFor && getMain(t));
   openSheet(`${headHtml(isNew ? 'Yeni iş' : isPrep ? 'Hazırlığı düzenle' : 'İşi düzenle', st.cat)}
     ${isPrep ? prepNotes(t) : ''}
+    ${isNew ? '<div class="seg" id="tkMode"><button type="button" data-mode="one" aria-pressed="true">Tek iş</button><button type="button" data-mode="multi" aria-pressed="false">Birden çok iş</button></div>' : ''}
     <div class="form">
-      <label class="full">Ne yapılacak?<input type="text" id="tkTitle" value="${esc(t ? t.title : '')}" placeholder="Örn. MATH201 ödev 2" enterkeyhint="done"></label>
+      <label class="full" id="tkTitleL">Ne yapılacak?<input type="text" id="tkTitle" value="${esc(t ? t.title : '')}" placeholder="Örn. MATH201 ödev 2" enterkeyhint="done"></label>
+      ${isNew ? `<label class="full" id="tkMultiL" hidden>Her satıra bir iş<textarea id="tkMulti" rows="6" placeholder="Fotokopi çek&#10;14:00 Proje toplantısı&#10;16:00-17:30 MATH201 çalış&#10;Kitabı iade et"></textarea><span class="field-hint">Satırın başına saat yazarsan (14:00 ya da 14:00-15:30) o iş takvime o saate yerleşir. Notlarından kopyalayıp yapıştırabilirsin.</span></label>` : ''}
       <div class="full fld"><span class="lbl">Kategori</span><div class="chips wrap" id="tkCats">${catChips()}</div></div>
       <div class="full fld"><span class="lbl">Ne zaman?</span><div class="chips wrap" id="tkQuick">
         <button type="button" class="chip" data-q="">Tarihsiz</button><button type="button" class="chip" data-q="0">Bugün</button><button type="button" class="chip" data-q="1">Yarın</button></div></div>
       <label class="full">Tarih<input type="date" id="tkDate" value="${st.date}"></label>
-      <label>Başlangıç (isteğe bağlı)<input type="time" id="tkTime" value="${st.time}"></label>
+      <label id="tkTimeL">Başlangıç (isteğe bağlı)<input type="time" id="tkTime" value="${st.time}"></label>
       <label id="tkEndL">Bitiş<input type="time" id="tkEnd" value="${st.end}"></label>
       <div class="full fld" id="tkSlotBox" hidden>
         <span class="lbl" id="tkSlotLbl"></span>
@@ -1290,9 +1312,10 @@ function openTaskForm(id, preset){
       </div>
       <div class="full" id="tkConf"></div>
       <p class="full where" id="tkWhere"></p>
+      ${isNew && !isPrep ? '<div class="full" id="tkMore"></div>' : ''}
       ${isPrep ? '' : '<div class="full" id="tkPrep"></div>'}
     </div>
-    <div class="sh-actions"><button class="btn primary" id="tkSave">${isNew ? 'Ekle' : 'Kaydet'}</button>${isNew ? '' : '<button class="btn danger" id="tkDel">Sil</button>'}</div>`, root => {
+    <div class="sh-actions"><button class="btn primary" id="tkSave">${isNew ? 'Ekle' : 'Kaydet'}</button>${isNew ? '<button class="btn" id="tkSaveMore">Ekle ve yenisi</button>' : '<button class="btn danger" id="tkDel">Sil</button>'}</div>`, root => {
     const q = sel => root.querySelector(sel);
     if (isPrep) bindPrepNotes(root, t);
     let pp = null;
@@ -1328,6 +1351,59 @@ function openTaskForm(id, preset){
       else if (st.time) w.innerHTML = 'Saat için bir tarih de seç.';
       else w.innerHTML = '<b>Tarihsiz</b> olarak eklenecek.';
       if (pp) pp.refresh();
+      if (isNew){
+        [...st.more].forEach(ds => { if (ds === st.date) st.more.delete(ds); });
+        if (!st.date) st.more.clear();
+        drawMore();
+        const multi = st.mode === 'multi';
+        q('#tkTitleL').hidden = multi; q('#tkMultiL').hidden = !multi;
+        q('#tkTimeL').hidden = multi; if (multi) q('#tkEndL').hidden = true;
+        if (multi){ q('#tkSlotBox').hidden = true; q('#tkConf').hidden = true; }
+        else q('#tkConf').hidden = false;
+        const pb = q('#tkPrep'); if (pb) pb.hidden = multi;
+        const mb = q('#tkMore'); if (mb) mb.hidden = multi;
+        q('#tkSaveMore').hidden = multi;
+        root.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === st.mode)));
+        if (multi){
+          const lines = parseLines(q('#tkMulti').value);
+          const timed = lines.filter(l => l.start).length;
+          q('#tkSave').textContent = lines.length ? `${lines.length} işi ekle` : 'Ekle';
+          if (!lines.length) w.innerHTML = 'Her satıra bir iş yaz.';
+          else if (!st.date) w.innerHTML = timed ? 'Saatli satırlar için bir tarih seç.' : `<b>${lines.length} iş</b> tarihsiz olarak eklenecek.`;
+          else w.innerHTML = `<b>${lines.length} iş</b> eklenecek · <b>${esc(dayLabel(st.date))}</b>` + (timed ? (timed === lines.length ? ': hepsi saatiyle takvime.' : `: ${timed} tanesi saatiyle takvime, ${lines.length - timed} tanesi gün içine.`) : ': saatsiz, gün içine.');
+        } else {
+          const n = st.more.size;
+          q('#tkSave').textContent = n ? `${n + 1} güne ekle` : 'Ekle';
+        }
+      }
+    };
+    const drawMore = () => {
+      const box = q('#tkMore'); if (!box) return;
+      let html;
+      if (!st.date) html = '<button type="button" class="prep-add" disabled>＋ Başka günlere de ekle<small>Önce bir tarih seç</small></button>';
+      else if (!st.moreOpen) html = '<button type="button" class="prep-add" id="mrOpen">＋ Başka günlere de ekle</button>';
+      else {
+        const base = parseYmd(st.date), w0 = weekStart(base);
+        const row = (start, label) => `<div class="fld"><span class="lbl">${label}</span><div class="chips wrap">${[...Array(7)].map((_, i) => {
+          const d = addDays(start, i), ds = ymd(d), main = ds === st.date;
+          return `<button type="button" class="chip" data-md="${ds}" aria-pressed="${main || st.more.has(ds)}"${main ? ' disabled title="Seçili gün"' : ''}>${DSHORT[i]} ${d.getDate()}</button>`;
+        }).join('')}</div></div>`;
+        html = `<div class="prep-card">
+          <div class="prep-h"><span>Başka günlere de ekle</span><button type="button" class="btn small ghost" id="mrClose">Kapat</button></div>
+          ${row(w0, 'Bu hafta')}${row(addDays(w0, 7), 'Sonraki hafta')}
+          <div class="chips wrap"><button type="button" class="chip" id="mrWeekdays">Hafta içi</button><button type="button" class="chip" id="mrAll">Haftanın her günü</button><button type="button" class="chip" id="mrNone">Temizle</button></div>
+          <p class="prep-where">${st.more.size ? `Toplam <b>${st.more.size + 1} gün</b>: her güne ayrı bir iş olarak eklenecek, her biri ayrı tik'lenir.` : 'Eklemek istediğin diğer günleri seç.'}</p>
+        </div>`;
+      }
+      if (box._last === html) return;
+      box._last = html; box.innerHTML = html;
+      const o = box.querySelector('#mrOpen'); if (o) o.onclick = () => { st.moreOpen = true; sync(); };
+      const c = box.querySelector('#mrClose'); if (c) c.onclick = () => { st.moreOpen = false; st.more.clear(); sync(); };
+      box.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { const ds = b.dataset.md; if (st.more.has(ds)) st.more.delete(ds); else st.more.add(ds); sync(); });
+      const wk = n => { const w0 = weekStart(parseYmd(st.date)); for (let i = 0; i < n; i++){ const ds = ymd(addDays(w0, i)); if (ds !== st.date) st.more.add(ds); } sync(); };
+      const a = box.querySelector('#mrWeekdays'); if (a) a.onclick = () => wk(5);
+      const b2 = box.querySelector('#mrAll'); if (b2) b2.onclick = () => wk(7);
+      const z = box.querySelector('#mrNone'); if (z) z.onclick = () => { st.more.clear(); sync(); };
     };
     root.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = b.dataset.cat; sync(); });
     root.querySelectorAll('[data-find]').forEach(b => b.onclick = () => { st.find = +b.dataset.find; sync(); });
@@ -1339,9 +1415,32 @@ function openTaskForm(id, preset){
     q('#tkDate').onchange = sync; q('#tkTime').onchange = sync; q('#tkEnd').onchange = sync;
     if (!isPrep) pp = mountPrep(q('#tkPrep'), {existing: t ? getPrep(t) : null, orig: t ? mainDT('todos', t) : null, main: () => ({title: q('#tkTitle').value.trim(), date: st.date, time: st.time})});
     q('#tkTitle').addEventListener('input', () => { if (pp) pp.title(); });
+    if (isNew){
+      root.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+        st.mode = b.dataset.mode; sync();
+        setTimeout(() => { try { q(st.mode === 'multi' ? '#tkMulti' : '#tkTitle').focus(); } catch {} }, 40);
+      });
+      q('#tkMulti').addEventListener('input', sync);
+    }
     sync();
     if (isNew) setTimeout(() => { try { q('#tkTitle').focus(); } catch {} }, 60);
-    const submit = () => {
+    const submitMulti = () => {
+      sync();
+      const lines = parseLines(q('#tkMulti').value);
+      if (!lines.length) return toast('Her satıra bir iş yaz.');
+      if (!st.date && lines.some(l => l.start)) return toast('Saatli satırlar için bir tarih seç.');
+      const ids = [], now = Date.now();
+      lines.forEach((l, k) => {
+        const d = {done:false, created: now + k, title: l.title, cat: st.cat};
+        if (st.date && l.start){ d.sched = {date: st.date, start: l.start}; d.dur = Math.max(15, toMin(l.end) - toMin(l.start)); }
+        else if (st.date) d.due = st.date;
+        const nid = uid(); ids.push(nid); save('todos', nid, d);
+      });
+      closeSheet();
+      toast(`${ids.length} iş eklendi`, 'Geri al', () => { ids.forEach(x => remove('todos', x)); toast('Eklenenler geri alındı'); });
+    };
+    const submit = (keepOpen) => {
+      if (isNew && st.mode === 'multi') return submitMulti();
       const title = q('#tkTitle').value.trim(); if (!title) return toast('Ne yapılacağını yaz.');
       sync();
       if (st.time && !st.date) return toast('Saat için bir tarih seç.');
@@ -1355,12 +1454,35 @@ function openTaskForm(id, preset){
       else if (st.date) d.due = st.date;
       const mainId = isNew ? uid() : t.id;
       if (pp) pp.apply('todos', mainId, d, t);
-      save('todos', mainId, d); closeSheet();
+      save('todos', mainId, d);
       if (cx.length) cancelFixed(cx);
-      toast((d.sched ? `${dayLabel(d.sched.date)} ${d.sched.start}–${st.end} eklendi` : d.due ? `${dayLabel(d.due)} gününe eklendi` : 'Tarihsiz olarak eklendi') + (cx.length ? ` · ${cx.length} ders iptal` : ''));
+      // copies on the other chosen days
+      const extra = isNew ? [...st.more].filter(ds => ds !== st.date).sort() : [];
+      const ids = [mainId], ovs = cx.map(x => x.wk + '_' + x.id);
+      extra.forEach((ds, k) => {
+        const c = {done:false, created: Date.now() + k + 1, title, cat: st.cat};
+        if (d.sched){ c.sched = {date: ds, start: st.time}; c.dur = d.dur; } else c.due = ds;
+        const nid = uid(); ids.push(nid); save('todos', nid, c);
+        if (st.cancel && d.sched){ const cc = fixedConflicts(ds, st.time, st.end); cancelFixed(cc); cc.forEach(x => ovs.push(x.wk + '_' + x.id)); }
+      });
+      const msg = extra.length ? `${extra.length + 1} güne eklendi` : (d.sched ? `${dayLabel(d.sched.date)} ${d.sched.start}–${st.end} eklendi` : d.due ? `${dayLabel(d.due)} gününe eklendi` : 'Tarihsiz olarak eklendi');
+      const ncx = ovs.length;
+      const undo = () => { ids.forEach(x => remove('todos', x)); if (d.prep) remove('todos', d.prep); ovs.forEach(x => remove('overrides', x)); toast('Geri alındı'); };
+      if (keepOpen){
+        q('#tkTitle').value = ''; q('#tkTime').value = ''; q('#tkEnd').value = '';
+        st.cancel = false; q('#tkConf').dataset.k = ''; st.more.clear(); st.moreOpen = false;
+        const pb = q('#tkPrep'); if (pb){ pb._last = null; pp = mountPrep(pb, {existing: null, orig: null, main: () => ({title: q('#tkTitle').value.trim(), date: st.date, time: st.time})}); }
+        sync();
+        setTimeout(() => { try { q('#tkTitle').focus(); } catch {} }, 40);
+        toast(msg + ' · sıradakini yaz' + (ncx ? ` · ${ncx} ders iptal` : ''), 'Geri al', undo);
+      } else {
+        closeSheet();
+        toast(msg + (ncx ? ` · ${ncx} ders iptal` : ''), isNew ? 'Geri al' : undefined, isNew ? undo : undefined);
+      }
     };
-    q('#tkSave').onclick = submit;
-    q('#tkTitle').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); submit(); } };
+    q('#tkSave').onclick = () => submit(false);
+    const sm = q('#tkSaveMore'); if (sm) sm.onclick = () => submit(true);
+    q('#tkTitle').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); submit(false); } };
     const del = q('#tkDel'); if (del) armed(del, () => { if (isPrep) deletePrepTodo(t); else deleteWithPrep('todos', t, 'İş', 'işi'); });
   });
 }
