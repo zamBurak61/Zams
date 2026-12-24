@@ -12,8 +12,14 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.View;
 import android.widget.RemoteViews;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 
 /** Renders every placed widget and refreshes data from the server. */
@@ -21,6 +27,8 @@ final class Updater {
     private Updater() {}
 
     static final String ACTION_REFRESH = "com.zamburak.zams.REFRESH";
+    static final String ACTION_TOGGLE = "com.zamburak.zams.TOGGLE";
+    static final String ACTION_TICK = "com.zamburak.zams.TICK";
 
     static int kindOf(Class<?> c) {
         if (c == DayWidget.class) return Render.DAY;
@@ -30,42 +38,102 @@ final class Updater {
 
     static final Class<?>[] PROVIDERS = {ListWidget.class, DayWidget.class, WeekWidget.class};
 
+    static int kindOfWidget(Context ctx, int id) {
+        try {
+            String cls = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id).provider.getClassName();
+            if (cls.endsWith(".DayWidget")) return Render.DAY;
+            if (cls.endsWith(".WeekWidget")) return Render.WEEK;
+        } catch (Exception ignored) { }
+        return Render.LIST;
+    }
+
     static void renderAll(Context ctx) {
         AppWidgetManager m = AppWidgetManager.getInstance(ctx);
         Data data = Data.parse(Store.data(ctx));
         for (Class<?> cls : PROVIDERS) {
             int[] ids = m.getAppWidgetIds(new ComponentName(ctx, cls));
             for (int id : ids) render(ctx, m, id, kindOf(cls), data);
+            if (cls == ListWidget.class && ids.length > 0) m.notifyAppWidgetViewDataChanged(ids, R.id.list);
         }
+    }
+
+    private static PendingIntent openIntent(Context ctx, int req) {
+        Intent i = Store.loggedIn(ctx) ? openApp(ctx) : new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static PendingIntent refreshIntent(Context ctx) {
+        Intent r = new Intent(ctx, RefreshReceiver.class).setAction(ACTION_REFRESH);
+        return PendingIntent.getBroadcast(ctx, 0, r, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static String status(Context ctx) {
+        if (!Store.loggedIn(ctx)) return "Zam's Widget uygulamasını açıp Zam's hesabınla giriş yap.";
+        if (Store.data(ctx) == null) return Store.error(ctx) != null ? Store.error(ctx) : "Yükleniyor…";
+        return null;
     }
 
     static void render(Context ctx, AppWidgetManager m, int id, int kind, Data data) {
         if (data == null) data = Data.parse(Store.data(ctx));
-        Bundle o = m.getAppWidgetOptions(id);
+        Opts o = Store.opts(ctx, id);
+        if (kind == Render.LIST) { renderList(ctx, m, id, o); return; }
+
+        Bundle op = m.getAppWidgetOptions(id);
         boolean land = ctx.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        int minW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        int maxW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0);
-        int minH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
-        int maxH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        int minW = op.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int maxW = op.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0);
+        int minH = op.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        int maxH = op.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
         float w = land ? (maxW > 0 ? maxW : minW) : (minW > 0 ? minW : maxW);
         float h = land ? (minH > 0 ? minH : maxH) : (maxH > 0 ? maxH : minH);
         if (w <= 0) w = kind == Render.WEEK ? 320 : 250;
-        if (h <= 0) h = kind == Render.LIST ? 180 : 250;
+        if (h <= 0) h = 250;
 
-        boolean dark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        boolean logged = Store.loggedIn(ctx);
-        String status = null;
-        if (!logged) status = "Zam's Widget uygulamasını açıp Zam's hesabınla giriş yap.";
-        else if (Store.data(ctx) == null) status = Store.error(ctx) != null ? Store.error(ctx) : "Yükleniyor…";
-
-        Bitmap bmp = Render.draw(kind, data, status, ctx.getResources().getDisplayMetrics().density, w, h, dark, Store.fetchedAt(ctx), Store.error(ctx));
-
+        Bitmap bmp = Render.draw(kind, data, status(ctx), ctx.getResources().getDisplayMetrics().density, w, h, o, o.dark(ctx), Store.fetchedAt(ctx), Store.error(ctx));
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_image);
         rv.setImageViewBitmap(R.id.img, bmp);
-        rv.setOnClickPendingIntent(R.id.img, PendingIntent.getActivity(ctx, 100 + kind, logged ? openApp(ctx) : new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        Intent r = new Intent(ctx, RefreshReceiver.class).setAction(ACTION_REFRESH);
-        rv.setOnClickPendingIntent(R.id.refresh, PendingIntent.getBroadcast(ctx, 0, r, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        rv.setOnClickPendingIntent(R.id.img, openIntent(ctx, 100 + kind));
+        rv.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx));
+        m.updateAppWidget(id, rv);
+    }
+
+    private static void renderList(Context ctx, AppWidgetManager m, int id, Opts o) {
+        Pal pal = new Pal(o.dark(ctx));
+        RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_list);
+        rv.setInt(R.id.bg, "setColorFilter", pal.bg);
+        rv.setInt(R.id.bg, "setImageAlpha", Math.round(255 * o.opacity / 100f));
+
+        LocalDate today = LocalDate.now();
+        String sub = Data.DSHORT[today.getDayOfWeek().getValue() - 1] + " " + today.getDayOfMonth() + " " + Data.MSHORT[today.getMonthValue() - 1];
+        String err = Store.error(ctx);
+        long at = Store.fetchedAt(ctx);
+        if (err != null) sub += " · güncellenemedi";
+        else if (at > 0) { LocalTime t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime(); sub += String.format(" · %02d:%02d", t.getHour(), t.getMinute()); }
+        rv.setTextViewText(R.id.h_sub, sub);
+        rv.setTextColor(R.id.h_title, pal.ink);
+        rv.setTextColor(R.id.h_sub, err != null ? pal.warn : pal.muted);
+        rv.setTextViewTextSize(R.id.h_title, TypedValue.COMPLEX_UNIT_SP, 15 * o.scale);
+        rv.setTextViewTextSize(R.id.h_sub, TypedValue.COMPLEX_UNIT_SP, 11.5f * o.scale);
+
+        String st = status(ctx);
+        rv.setTextViewText(R.id.empty, st != null ? st : "Bugüne düşen iş yok.");
+        rv.setTextColor(R.id.empty, pal.muted);
+        rv.setTextViewTextSize(R.id.empty, TypedValue.COMPLEX_UNIT_SP, 13 * o.scale);
+
+        Intent svc = new Intent(ctx, ListService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        svc.setData(Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+        rv.setRemoteAdapter(R.id.list, svc);
+        rv.setEmptyView(R.id.list, R.id.empty);
+
+        Intent tmpl = new Intent(ctx, WidgetActionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        rv.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(ctx, 300 + id, tmpl, flags));
+
+        rv.setOnClickPendingIntent(R.id.h_title, openIntent(ctx, 110));
+        rv.setOnClickPendingIntent(R.id.h_sub, openIntent(ctx, 111));
+        rv.setOnClickPendingIntent(R.id.empty, openIntent(ctx, 112));
+        rv.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx));
+        rv.setViewVisibility(R.id.empty, View.VISIBLE);
         m.updateAppWidget(id, rv);
     }
 
@@ -94,6 +162,7 @@ final class Updater {
             }
         }
         renderAll(ctx);
+        Scheduler.scheduleTick(ctx);
     }
 
     static void refreshAsync(Context ctx, BroadcastReceiver.PendingResult pr) {

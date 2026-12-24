@@ -105,6 +105,47 @@ final class Api {
         Store.saveData(ctx, r);
     }
 
+    private static String userId(Context ctx, String token) throws Exception {
+        String uid = Store.uid(ctx);
+        if (uid != null) return uid;
+        JSONObject u = new JSONObject(http("GET", "/auth/v1/user", null, token));
+        uid = u.optString("id", "");
+        if (uid.isEmpty()) throw new NotLoggedIn();
+        Store.setUid(ctx, uid);
+        return uid;
+    }
+
+    /** Saves one todo's data back to the server (same row the web app writes). Blocking. */
+    static void saveTodo(Context ctx, String id, JSONObject data) throws Exception {
+        String t = token(ctx);
+        String uid = userId(ctx, t);
+        JSONObject row = new JSONObject()
+                .put("user_id", uid).put("coll", "todos").put("id", id).put("data", data)
+                .put("updated_at", java.time.Instant.now().toString());
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/rest/v1/planner_docs").openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("apikey", KEY);
+            c.setRequestProperty("Authorization", "Bearer " + t);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal");
+            c.setDoOutput(true);
+            try (OutputStream os = c.getOutputStream()) {
+                os.write(("[" + row + "]").getBytes(StandardCharsets.UTF_8));
+            }
+            int code = c.getResponseCode();
+            if (code >= 400) {
+                String res = read(c.getErrorStream());
+                if (code == 401) { Store.logout(ctx, true); throw new NotLoggedIn(); }
+                throw new HttpError(code, res);
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
     static String message(Exception e) {
         if (e instanceof NotLoggedIn) return "Oturum kapandı, uygulamadan tekrar giriş yap.";
         if (e instanceof HttpError) {

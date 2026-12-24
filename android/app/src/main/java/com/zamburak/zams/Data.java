@@ -125,6 +125,12 @@ final class Data {
     static String campusSym(String c) { return "G".equals(c) ? "↓" : "K".equals(c) ? "↑" : "H".equals(c) ? "–" : ""; }
     static String campusName(String c) { return "G".equals(c) ? "Güney" : "K".equals(c) ? "Kuzey" : "H".equals(c) ? "Hisar" : ""; }
 
+    /** The category an item really belongs to: its own, or the first one if its category was deleted. */
+    String effCat(String catId) {
+        for (Cat c : cats) if (c.id.equals(catId)) return c.id;
+        return cats.isEmpty() ? "" : cats.get(0).id;
+    }
+
     String colorOf(String catId) {
         for (Cat c : cats) if (c.id.equals(catId)) return c.color;
         return cats.isEmpty() ? "c8" : cats.get(0).color;

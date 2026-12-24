@@ -24,10 +24,9 @@ import java.util.List;
 final class Render {
     static final int LIST = 0, DAY = 1, WEEK = 2;
 
-    private static final String[] CL = {"#2F5BEA", "#D2601A", "#1E8757", "#8740CF", "#C6344A", "#127B89", "#9E7908", "#5B6878"};
-    private static final String[] CD = {"#7C9BFF", "#F29A5C", "#5CC795", "#B98AF0", "#F07A8B", "#4FC2D0", "#E2BB4A", "#9AA7B6"};
-
     private final Data data;
+    private final Pal pal;
+    private final Opts o;
     private final boolean dark;
     private final float d;
     private final int W, H;
@@ -40,8 +39,10 @@ final class Render {
     private final long fetchedAt;
     private final String error;
 
-    private Render(Data data, boolean dark, float density, float wDp, float hDp, long fetchedAt, String error) {
+    private Render(Data data, Opts o, boolean dark, float density, float wDp, float hDp, long fetchedAt, String error) {
         this.data = data;
+        this.o = o;
+        this.pal = new Pal(dark);
         this.dark = dark;
         float dd = density;
         float px = wDp * dd * hDp * dd;
@@ -52,13 +53,13 @@ final class Render {
         this.H = Math.max(1, Math.round(hDp * dd));
         this.bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         this.c = new Canvas(bmp);
-        this.bg = Color.parseColor(dark ? "#161D26" : "#FFFFFF");
-        this.ink = Color.parseColor(dark ? "#E5EAF0" : "#16202B");
-        this.muted = Color.parseColor(dark ? "#94A1AF" : "#5D6A78");
-        this.line = Color.parseColor(dark ? "#28323E" : "#E3E8EE");
-        this.accent = Color.parseColor(dark ? "#7F98FF" : "#2747C9");
-        this.warn = Color.parseColor(dark ? "#F0A060" : "#B4541A");
-        this.danger = Color.parseColor(dark ? "#F27689" : "#B42339");
+        this.bg = pal.bg;
+        this.ink = pal.ink;
+        this.muted = pal.muted;
+        this.line = pal.line;
+        this.accent = pal.accent;
+        this.warn = pal.warn;
+        this.danger = pal.danger;
         this.tint = mix(accent, bg, dark ? 0.10f : 0.06f);
         this.now = LocalDateTime.now();
         this.today = now.toLocalDate();
@@ -68,8 +69,8 @@ final class Render {
     }
 
     /** status != null draws a message instead of data (not logged in, first load...). */
-    static Bitmap draw(int kind, Data data, String status, float density, float wDp, float hDp, boolean dark, long fetchedAt, String error) {
-        Render r = new Render(data, dark, density, wDp, hDp, fetchedAt, error);
+    static Bitmap draw(int kind, Data data, String status, float density, float wDp, float hDp, Opts o, boolean dark, long fetchedAt, String error) {
+        Render r = new Render(data, o, dark, density, wDp, hDp, fetchedAt, error);
         r.frame();
         if (status != null) {
             r.message(kind == WEEK ? "Hafta" : "Bugün", status);
@@ -87,19 +88,17 @@ final class Render {
                 Math.round(Color.blue(bg) + (Color.blue(fg) - Color.blue(bg)) * t));
     }
 
-    private int catColor(String catId) {
-        String tok = data.colorOf(catId);
-        int i = 7;
-        if (tok != null && tok.length() == 2 && tok.charAt(0) == 'c') {
-            int n = tok.charAt(1) - '1';
-            if (n >= 0 && n < 8) i = n;
-        }
-        return Color.parseColor(dark ? CD[i] : CL[i]);
+    private int catColor(String catId) { return pal.cat(data, catId); }
+
+    private List<Data.Item> filtered(List<Data.Item> in) {
+        List<Data.Item> out = new ArrayList<>();
+        for (Data.Item it : in) if (o.allows(data, it.cat)) out.add(it);
+        return out;
     }
 
     private TextPaint tp(float sizeDp, boolean bold, int color) {
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        p.setTextSize(sizeDp * d);
+        p.setTextSize(sizeDp * d * o.scale);
         p.setColor(color);
         p.setTypeface(bold ? Typeface.create(Typeface.DEFAULT, Typeface.BOLD) : Typeface.DEFAULT);
         return p;
@@ -142,7 +141,7 @@ final class Render {
 
     // ---------- frame & header
     private void frame() {
-        c.drawRoundRect(new RectF(0, 0, W, H), 18 * d, 18 * d, fill(bg));
+        c.drawRoundRect(new RectF(0, 0, W, H), 18 * d, 18 * d, fill(Pal.withAlpha(bg, o.opacity)));
     }
 
     private String updatedText() {
@@ -196,7 +195,8 @@ final class Render {
     // ---------- LIST: today's tasks
     private void list() {
         float top = header("Bugünün işleri", todaySub());
-        List<Data.Todo> ts = data.todayTodos(today, now);
+        List<Data.Todo> ts = new ArrayList<>();
+        for (Data.Todo t : data.todayTodos(today, now)) if (o.allows(data, t.cat)) ts.add(t);
         if (ts.isEmpty()) { centerMsg("Bugüne düşen iş yok.", top); return; }
         float rowH = 40 * d, y = top + 2 * d, bottom = H - 6 * d;
         int fit = Math.max(1, (int) ((bottom - y) / rowH));
@@ -247,9 +247,9 @@ final class Render {
     // ---------- DAY: today's timeline
     private void day() {
         float top = header("Bugün", todaySub());
-        List<Data.Item> items = data.itemsForDate(today, now);
+        List<Data.Item> items = filtered(data.itemsForDate(today, now));
         List<Data.Todo> un = new ArrayList<>();
-        for (Data.Todo t : data.untimedOn(today)) if (!t.done) un.add(t);
+        for (Data.Todo t : data.untimedOn(today)) if (!t.done && o.allows(data, t.cat)) un.add(t);
         if (H / d < 150) { compact(items, top); return; }
         float fh = un.isEmpty() ? 0 : 24 * d;
         if (items.isEmpty()) {
@@ -317,7 +317,7 @@ final class Render {
         List<List<Data.Item>> days = new ArrayList<>();
         int lo = Integer.MAX_VALUE, hi = 0;
         for (int i = 0; i < 7; i++) {
-            List<Data.Item> its = data.itemsForDate(ws.plusDays(i), now);
+            List<Data.Item> its = filtered(data.itemsForDate(ws.plusDays(i), now));
             days.add(its);
             for (Data.Item it : its) { lo = Math.min(lo, it.s); hi = Math.max(hi, it.e); }
         }
@@ -341,7 +341,7 @@ final class Render {
             num.setTextAlign(Paint.Align.CENTER);
             c.drawText(String.valueOf(dd.getDayOfMonth()), cx, top + 24 * d, num);
             int n = 0;
-            for (Data.Todo t : data.untimedOn(dd)) if (!t.done) n++;
+            for (Data.Todo t : data.untimedOn(dd)) if (!t.done && o.allows(data, t.cat)) n++;
             if (n > 0) {
                 TextPaint b = tp(8.5f, true, accent);
                 c.drawText("+" + n, cx + 9 * d + (dd.getDayOfMonth() >= 10 ? 3 * d : 0), top + 23 * d, b);

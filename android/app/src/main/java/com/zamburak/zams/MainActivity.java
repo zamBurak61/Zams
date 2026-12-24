@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
                     err = Api.message(ex);
                 }
                 Updater.renderAll(this);
+                Scheduler.ensure(this);
                 final String fe = err;
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
@@ -166,7 +167,7 @@ public class MainActivity extends Activity {
 
         add(text("Widget nasıl eklenir?", 17, true, ink), 26);
         add(text("1. Ana ekranda boş bir yere basılı tut.\n2. \"Widget'lar\"a dokun.\n3. Listede \"Zam's Widget\"ı bul.\n4. Bugünün işleri, Bugün · takvim ya da Hafta'yı seçip ana ekrana sürükle.\n5. Kenarlarından tutup boyutunu ayarlayabilirsin.", 15, false, muted), 6);
-        add(text("Widget'lar yaklaşık 30 dakikada bir kendini yeniler. Hemen yenilemek için widget'ın sağ üstündeki ↻ simgesine dokun. Widget'a dokununca Zam's açılır.", 14, false, muted), 14);
+        add(text("Widget'lar yaklaşık 15 dakikada bir kendini yeniler; dersler ve işler başlayıp bitince de kendiliğinden güncellenir. Hemen yenilemek için widget'ın sağ üstündeki ↻ simgesine dokun.\n\nBugünün işleri'nde bir işin solundaki yuvarlağa dokunarak tik atabilirsin. Bir widget'ın görünümünü değiştirmek için ona uzun bas ve kalem / ayarlar simgesine dokun.", 14, false, muted), 14);
 
         Button refresh = button("Şimdi yenile", true);
         add(refresh, 22);
@@ -188,6 +189,7 @@ public class MainActivity extends Activity {
         out.setOnClickListener(v -> {
             Store.logout(this, false);
             Updater.renderAll(this);
+            Scheduler.ensure(this);
             show();
         });
         TextView ver = text("Sürüm " + versionName(), 12, false, muted);
