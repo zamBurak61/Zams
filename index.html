@@ -362,7 +362,7 @@ const MONTHS = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağu
 const MSHORT = ['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
 const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar'}};
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8'];
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -752,9 +752,16 @@ function drawWeek(depth){
   const fb = $('#wkFit'); fb.setAttribute('aria-pressed', String(fit)); fb.setAttribute('aria-label', fit ? 'Normal görünüme dön' : 'Tüm haftayı ekrana sığdır');
   const hourPx = fit ? (S.fitHour || 30) : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour')) || 46);
   const short = t => fit ? String(t).replace(/\.\d+(?=\b|\s|$)/, '') : t;
-  const H = (H1-H0)*hourPx, td = todayStr();
-  let html = `<div class="gh" style="grid-column:1"></div>`;
   const days = [...Array(7)].map((_,i) => ymd(addDays(ws,i)));
+  // Show 08–22 by default, and stretch to cover anything earlier or later that week.
+  let G0 = H0, G1 = H1;
+  days.forEach(ds => itemsForDate(ds).forEach(x => {
+    const st = toMin(x.start), en = Math.max(toMin(x.end), st + 20);
+    G0 = Math.min(G0, Math.floor(st / 60)); G1 = Math.max(G1, Math.ceil(en / 60));
+  }));
+  G0 = Math.max(0, G0); G1 = Math.min(24, G1);
+  const H = (G1-G0)*hourPx, td = todayStr();
+  let html = `<div class="gh" style="grid-column:1"></div>`;
   days.forEach((ds,i) => {
     const d = parseYmd(ds);
     html += `<div class="gh${ds===td?' today':''}"><div class="dn">${DSHORT[i]}</div><div class="dd">${d.getDate()}</div><div class="fr">${durTxt(freeMinutes(ds, ds===td?nowMin():0))} boş</div>${(() => { const n = itemsForDate(ds, true).filter(x => x.cancelled).length; return n ? `<button class="cxl" data-cxl="${ds}">↺ ${n} iptal</button>` : ''; })()}</div>`;
@@ -768,19 +775,19 @@ function drawWeek(depth){
     });
   }
   const lblEvery = hourPx < 16 ? 2 : 1;
-  html += `<div class="tcol" style="height:${H}px">${[...Array(H1-H0+1)].map((_,k) => (k===0||k===H1-H0||k%lblEvery) ? '' : `<span style="top:${k*hourPx}px">${pad(H0+k)}</span>`).join('')}</div>`;
+  html += `<div class="tcol" style="height:${H}px">${[...Array(G1-G0+1)].map((_,k) => (k===0||k===G1-G0||k%lblEvery) ? '' : `<span style="top:${k*hourPx}px">${pad(G0+k)}</span>`).join('')}</div>`;
   days.forEach((ds,i) => {
-    const items = itemsForDate(ds).map(x => ({...x, s:Math.max(toMin(x.start),H0*60), e:Math.min(Math.max(toMin(x.end),toMin(x.start)+20),H1*60)})).filter(x => x.e > H0*60 && x.s < H1*60);
+    const items = itemsForDate(ds).map(x => ({...x, s:Math.max(toMin(x.start),G0*60), e:Math.min(Math.max(toMin(x.end),toMin(x.start)+20),G1*60)})).filter(x => x.e > G0*60 && x.s < G1*60);
     lanes(items);
     let blocks = items.map(x => {
-      const top = (x.s-H0*60)/60*hourPx, h = fit ? Math.max((x.e-x.s)/60*hourPx-1, 8) : Math.max((x.e-x.s)/60*hourPx-2, 18);
+      const top = (x.s-G0*60)/60*hourPx, h = fit ? Math.max((x.e-x.s)/60*hourPx-1, 8) : Math.max((x.e-x.s)/60*hourPx-2, 18);
       const w = 100/x.lanes;
       const cls = ['blk', (fit || h<=50)?'short':'', x.kind, x.cancelled?'cancelled':'', x.done?'done':'', x.missed&&!x.done?'missed':''].join(' ');
       const place = fit ? [x.location, CAMPUS[x.campus] ? CAMPUS[x.campus].s : ''].filter(Boolean).join('') : [x.location, CAMPUS[x.campus] ? CAMPUS[x.campus].s + CAMPUS[x.campus].n : ''].filter(Boolean).join(' ');
       if (fit) return `<button class="${cls}" data-d="${i}" data-k="${esc(x.kind+':'+x.id)}" style="${ccVar(x.cat)};top:${top}px;height:${h}px;left:calc(${x.lane*w}% + 1px);width:calc(${w}% - 2px)">${h >= 11 ? `<b>${x.kind==='todo'&&x.done?'✓ ':''}${esc(short(x.title))}</b>` : ''}${h > 24 && place ? `<i class="pl">${esc(place)}</i>` : ''}</button>`;
       return `<button class="${cls}" data-d="${i}" data-k="${esc(x.kind+':'+x.id)}" style="${ccVar(x.cat)};top:${top}px;height:${h}px;left:calc(${x.lane*w}% + 2px);width:calc(${w}% - 4px)"><b>${x.kind==='todo'?(x.done?'✓ ':(x.ref && getMain(x.ref) ? '↳ ' : '○ ')):''}${esc(x.title)}</b>${h>50 ? `<i>${x.start}–${x.end}</i>${place?`<i class="pl">${esc(place)}</i>`:''}` : h>28 ? (place ? `<i class="pl">${esc(place)}</i>` : `<i>${x.start}–${x.end}</i>`) : ''}</button>`;
     }).join('');
-    if (ds === td){ const nm = nowMin(); if (nm > H0*60 && nm < H1*60) blocks += `<div class="nowline" style="top:${(nm-H0*60)/60*hourPx}px"></div>`; }
+    if (ds === td){ const nm = nowMin(); if (nm > G0*60 && nm < G1*60) blocks += `<div class="nowline" style="top:${(nm-G0*60)/60*hourPx}px"></div>`; }
     html += `<div class="dcol${ds===td?' today':''}" data-date="${ds}" style="height:${H}px">${blocks}</div>`;
   });
   html += adHtml;
@@ -793,7 +800,7 @@ function drawWeek(depth){
     const tabH = ($('#tabbar') && !$('#tabbar').hidden) ? $('#tabbar').getBoundingClientRect().height : 0;
     const wrapTop = wrap.getBoundingClientRect().top + window.scrollY;
     const avail = window.innerHeight - tabH - (gh ? gh.getBoundingClientRect().height : 50) - wrapTop - 10;
-    const want = Math.max(10, Math.floor(avail / (H1 - H0) * 2) / 2);
+    const want = Math.max(10, Math.floor(avail / (G1 - G0) * 2) / 2);
     if (Math.abs(want - hourPx) > 0.4){ S.fitHour = want; return drawWeek(depth + 1); }
   }
   const itemsByDay = days.map(ds => itemsForDate(ds));
@@ -808,8 +815,8 @@ function drawWeek(depth){
   grid.querySelectorAll('.dcol').forEach(col => col.onclick = e => {
     if (e.target !== col) return;
     const r = col.getBoundingClientRect();
-    const m = Math.floor(((e.clientY - r.top)/hourPx*60 + H0*60)/30)*30;
-    openNew(col.dataset.date, fromMin(Math.min(Math.max(m, H0*60), H1*60-30)));
+    const m = Math.floor(((e.clientY - r.top)/hourPx*60 + G0*60)/30)*30;
+    openNew(col.dataset.date, fromMin(Math.min(Math.max(m, G0*60), G1*60-30)));
   });
   const key = ymd(ws) + (fit ? 'f' : '');
   if (fit){ lastWeekScrolled = key; $('#gridWrap').scrollLeft = 0; }
