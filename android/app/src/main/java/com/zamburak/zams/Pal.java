@@ -4,8 +4,8 @@ import android.graphics.Color;
 
 /** The app's colors, matching the Zam's web app in light and dark. */
 final class Pal {
-    private static final String[] CL = {"#2F5BEA", "#D2601A", "#1E8757", "#8740CF", "#C6344A", "#127B89", "#9E7908", "#5B6878"};
-    private static final String[] CD = {"#7C9BFF", "#F29A5C", "#5CC795", "#B98AF0", "#F07A8B", "#4FC2D0", "#E2BB4A", "#9AA7B6"};
+    private static final String[] CL = {"#2F5BEA", "#D2601A", "#1E8757", "#8740CF", "#C6344A", "#127B89", "#9E7908", "#5B6878", "#C93A9A", "#8A5A35", "#5E8E12", "#2A2F37"};
+    private static final String[] CD = {"#7C9BFF", "#F29A5C", "#5CC795", "#B98AF0", "#F07A8B", "#4FC2D0", "#E2BB4A", "#9AA7B6", "#F28AD4", "#C4A086", "#AAD65E", "#E4E8ED"};
 
     final boolean dark;
     final int bg, ink, muted, line, accent, warn, danger;
@@ -24,9 +24,11 @@ final class Pal {
     int cat(Data data, String catId) {
         String tok = data.colorOf(catId);
         int i = 7;
-        if (tok != null && tok.length() == 2 && tok.charAt(0) == 'c') {
-            int n = tok.charAt(1) - '1';
-            if (n >= 0 && n < 8) i = n;
+        if (tok != null && tok.length() >= 2 && tok.charAt(0) == 'c') {
+            try {
+                int n = Integer.parseInt(tok.substring(1)) - 1;
+                if (n >= 0 && n < CL.length) i = n;
+            } catch (NumberFormatException ignored) { }
         }
         return Color.parseColor(dark ? CD[i] : CL[i]);
     }

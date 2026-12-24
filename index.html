@@ -20,6 +20,7 @@
   --bg:#F3F5F8; --surface:#FFFFFF; --sunk:#E9EDF2; --ink:#16202B; --muted:#5D6A78; --line:#DCE2E9;
   --accent:#2747C9; --accent-ink:#FFFFFF; --warn:#B4541A; --danger:#B42339;
   --c1:#2F5BEA; --c2:#D2601A; --c3:#1E8757; --c4:#8740CF; --c5:#C6344A; --c6:#127B89; --c7:#9E7908; --c8:#5B6878;
+  --c9:#C93A9A; --c10:#8A5A35; --c11:#5E8E12; --c12:#2A2F37;
   --f-display:"Bricolage Grotesque", "Figtree", system-ui, sans-serif;
   --f-body:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono:"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -29,11 +30,13 @@
   --bg:#0E131A; --surface:#161D26; --sunk:#1D2530; --ink:#E5EAF0; --muted:#94A1AF; --line:#28323E;
   --accent:#7F98FF; --accent-ink:#0E131A; --warn:#F0A060; --danger:#F27689;
   --c1:#7C9BFF; --c2:#F29A5C; --c3:#5CC795; --c4:#B98AF0; --c5:#F07A8B; --c6:#4FC2D0; --c7:#E2BB4A; --c8:#9AA7B6;
+  --c9:#F28AD4; --c10:#C4A086; --c11:#AAD65E; --c12:#E4E8ED;
   color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0E131A; --surface:#161D26; --sunk:#1D2530; --ink:#E5EAF0; --muted:#94A1AF; --line:#28323E;
   --accent:#7F98FF; --accent-ink:#0E131A; --warn:#F0A060; --danger:#F27689;
   --c1:#7C9BFF; --c2:#F29A5C; --c3:#5CC795; --c4:#B98AF0; --c5:#F07A8B; --c6:#4FC2D0; --c7:#E2BB4A; --c8:#9AA7B6;
+  --c9:#F28AD4; --c10:#C4A086; --c11:#AAD65E; --c12:#E4E8ED;
   color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.45;-webkit-tap-highlight-color:transparent}
@@ -250,6 +253,12 @@ html.sheet-open,html.sheet-open body{overflow:hidden;overscroll-behavior:none}
 .pick-list button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px}
 .row-ed{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;margin-bottom:8px}
 .swatch{width:34px;height:34px;border-radius:8px;border:2px solid var(--line);background:var(--cc)}
+.palette{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;justify-items:center;padding:12px 10px 8px;margin:-2px 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--sunk)}
+.pal-dot{width:36px;height:36px;border-radius:50%;border:0;background:var(--cc);position:relative;padding:0;box-shadow:0 0 0 2px var(--sunk)}
+.pal-dot.on{box-shadow:0 0 0 3px var(--sunk),0 0 0 5px var(--ink)}
+.pal-dot.used::after,.pal-mini{content:"";position:absolute;right:-1px;top:-1px;width:11px;height:11px;border-radius:50%;background:var(--surface);border:2.5px solid var(--sunk)}
+.pal-note{grid-column:1/-1;margin:2px 0 0;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;justify-self:start}
+.pal-mini{position:relative;right:auto;top:auto;display:inline-block;border-color:var(--muted)}
 .sh-sec{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:18px 0 8px}
 .tpl-row{display:grid;grid-template-columns:auto 92px 1fr;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:9px 2px}
 .tpl-row .mono{font-size:12px;color:var(--muted)}
@@ -361,8 +370,10 @@ const DSHORT = ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
 const MONTHS = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const MSHORT = ['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
 const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar'}};
-const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8'];
-const APP_VERSION = '1.2.2';
+const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
+const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
+const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
+const APP_VERSION = '1.3.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -1369,7 +1380,31 @@ function openSettings(){
     <p class="app-ver">Zam's ${APP_VERSION}</p>`, root => {
     root.querySelectorAll('.row-ed').forEach(row => {
       const id = row.dataset.cid, c = () => S.cats.find(x => x.id === id);
-      row.querySelector('[data-col]').onclick = e => { const cat = c(); if (!cat) return; cat.color = COLORS[(COLORS.indexOf(cat.color)+1)%COLORS.length]; e.currentTarget.style.setProperty('--cc', `var(--${cat.color})`); saveCats(); };
+      const sw = row.querySelector('[data-col]');
+      sw.onclick = () => {
+        const cat = c(); if (!cat) return;
+        const open = row.nextElementSibling && row.nextElementSibling.classList.contains('palette');
+        root.querySelectorAll('.palette').forEach(p => p.remove());
+        root.querySelectorAll('[data-col]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        if (open) return;
+        const pal = document.createElement('div');
+        pal.className = 'palette';
+        pal.setAttribute('role', 'listbox');
+        pal.setAttribute('aria-label', cat.name + ' için renk');
+        pal.innerHTML = COLORS.map(t => {
+          const used = S.cats.some(x => x.id !== id && x.color === t);
+          return `<button type="button" class="pal-dot${t === cat.color ? ' on' : ''}${used ? ' used' : ''}" data-tok="${t}" style="--cc:var(--${t})" role="option" aria-selected="${t === cat.color}" aria-label="${COLOR_NAMES[t]}${used ? ', başka kategoride kullanılıyor' : ''}" title="${COLOR_NAMES[t]}${used ? ' · kullanılıyor' : ''}"></button>`;
+        }).join('') + '<p class="pal-note"><span class="pal-mini"></span> başka bir kategoride kullanılıyor</p>';
+        row.after(pal);
+        sw.setAttribute('aria-expanded', 'true');
+        pal.querySelectorAll('[data-tok]').forEach(b => b.onclick = () => {
+          const ct = c(); if (!ct) return;
+          ct.color = b.dataset.tok;
+          sw.style.setProperty('--cc', `var(--${ct.color})`);
+          saveCats();
+          pal.remove(); sw.setAttribute('aria-expanded', 'false');
+        });
+      };
       row.querySelector('[data-name]').onchange = e => { const cat = c(); const n = e.target.value.trim(); if (cat && n){ cat.name = n; saveCats(); } };
       armed(row.querySelector('[data-del]'), () => {
         if (S.cats.length <= 1) return toast('En az bir kategori kalmalı.');
@@ -1380,7 +1415,7 @@ function openSettings(){
         toast(moved ? `Kategori silindi; ${moved} kayıt "${to.name}" kategorisine taşındı` : 'Kategori silindi');
       });
     });
-    root.querySelector('#catAdd').onsubmit = e => { e.preventDefault(); const n = val(root,'caName'); if (!n) return; S.cats = [...S.cats.map(x=>({...x})), {id:uid(), name:n, color:COLORS[S.cats.length % COLORS.length]}]; saveCats(); openSettings(); };
+    root.querySelector('#catAdd').onsubmit = e => { e.preventDefault(); const n = val(root,'caName'); if (!n) return; S.cats = [...S.cats.map(x=>({...x})), {id:uid(), name:n, color:nextColor()}]; saveCats(); openSettings(); };
     root.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => openTemplateForm(S.templates.find(t => t.id === b.dataset.tpl)));
     root.querySelector('#tplAdd').onclick = () => openTemplateForm(null);
     root.querySelector('#btnOut').onclick = signOut;
