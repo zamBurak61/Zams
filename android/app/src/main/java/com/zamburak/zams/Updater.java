@@ -152,6 +152,20 @@ final class Updater {
         return view;
     }
 
+    /** Swaps the ↻ icon on every widget for a spinner (0), a green tick (1) or back to ↻ (2), without redrawing. */
+    static void refreshState(Context ctx, int state) {
+        AppWidgetManager m = AppWidgetManager.getInstance(ctx);
+        for (Class<?> cls : PROVIDERS) {
+            int[] ids = m.getAppWidgetIds(new ComponentName(ctx, cls));
+            if (ids.length == 0) continue;
+            RemoteViews rv = new RemoteViews(ctx.getPackageName(), cls == ListWidget.class ? R.layout.widget_list : R.layout.widget_image);
+            rv.setViewVisibility(R.id.refresh, state == 2 ? View.VISIBLE : View.GONE);
+            rv.setViewVisibility(R.id.refreshing, state == 0 ? View.VISIBLE : View.GONE);
+            rv.setViewVisibility(R.id.refreshed, state == 1 ? View.VISIBLE : View.GONE);
+            try { m.partiallyUpdateAppWidget(ids, rv); } catch (Exception ignored) { }
+        }
+    }
+
     /** Blocking: fetch from the server, then redraw. */
     static void refresh(Context ctx) {
         if (Store.loggedIn(ctx)) {

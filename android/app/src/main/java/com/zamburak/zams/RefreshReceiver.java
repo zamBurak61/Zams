@@ -14,8 +14,32 @@ public class RefreshReceiver extends BroadcastReceiver {
     public void onReceive(Context ctx, Intent intent) {
         String a = intent.getAction();
         if (Updater.ACTION_REFRESH.equals(a)) {
-            Toast.makeText(ctx, "Zam's yenileniyor…", Toast.LENGTH_SHORT).show();
-            Updater.refreshAsync(ctx, goAsync());
+            final Context app = ctx.getApplicationContext();
+            Updater.refreshState(app, 0);           // spinner
+            final PendingResult pr = goAsync();
+            new Thread(() -> {
+                try {
+                    long t0 = System.currentTimeMillis();
+                    Updater.refresh(app);            // redraws every widget, which brings ↻ back
+                    String err = Store.loggedIn(app) ? Store.error(app) : "önce Zam's Widget uygulamasından giriş yap.";
+                    if (err == null) Updater.refreshState(app, 0);
+                    if (err == null) {
+                        long wait = 700 - (System.currentTimeMillis() - t0);   // let the spinner be seen
+                        if (wait > 0) Thread.sleep(wait);
+                        Updater.refreshState(app, 1);    // green tick
+                        Thread.sleep(1400);
+                        Updater.refreshState(app, 2);
+                    } else {
+                        Updater.refreshState(app, 2);
+                        final String msg = "Yenilenemedi: " + err;
+                        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show());
+                    }
+                } catch (InterruptedException ignored) {
+                    Updater.refreshState(app, 2);
+                } finally {
+                    pr.finish();
+                }
+            }).start();
         } else if (Updater.ACTION_TICK.equals(a)) {
             Updater.renderAll(ctx);
             Scheduler.scheduleTick(ctx);
