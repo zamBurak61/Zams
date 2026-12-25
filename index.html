@@ -308,6 +308,11 @@ img{max-width:100%}
 .auth-card input{width:100%}
 .auth-msg{font-size:14px;margin:0;min-height:1.4em}
 .auth-msg.err{color:var(--danger)}
+.auth-links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:-2px}
+.linkbtn{background:none;border:0;color:var(--accent);padding:6px 0;font-size:14px;font-weight:600;cursor:pointer}
+.linkbtn:disabled{opacity:.5;cursor:default}
+.acct-pend{font-size:13px;margin:8px 0 0;color:var(--muted)}
+.em-done p{margin:0 0 10px}
 </style>
 </head>
 <body>
@@ -324,6 +329,7 @@ img{max-width:100%}
       <button class="btn primary" type="submit" id="auLogin">Giriş yap</button>
       <button class="btn" type="button" id="auSignup">Hesap oluştur</button>
     </form>
+    <div class="auth-links"><button type="button" class="linkbtn" id="auForgot">Şifremi unuttum</button><button type="button" class="linkbtn" id="auResend" hidden>Onay e-postasını tekrar gönder</button></div>
     <p class="auth-msg" id="authMsg" role="status"></p>
   </div>
 </div>
@@ -390,7 +396,7 @@ const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
 const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
 const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -511,32 +517,84 @@ function setUser(u){
     render(); loadAll();
   }
 }
+const RURL = location.origin + location.pathname;
+// E-postadaki bağlantıdan dönüş: #type=recovery / signup / email_change, ya da #error_description=…
+const RET = (() => {
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search), g = k => h.get(k) || q.get(k);
+  return {type: g('type'), err: g('error_description') || g('error'), code: g('error_code'), msg: g('message')};
+})();
+if (RET.err || RET.msg){ try { history.replaceState(null, '', RURL); } catch {} }
+const retErrText = () => RET.code === 'otp_expired' || /expired|invalid/i.test(RET.err || '')
+  ? 'Bu bağlantının süresi dolmuş ya da daha önce kullanılmış. Yenisini iste.'
+  : 'Bağlantı açılamadı: ' + RET.err;
+const retMsgText = m => /other email/i.test(m) ? 'Bu adres onaylandı. Diğer adresine gelen bağlantıya da tıkla; ikisi de onaylanınca e-postan değişir.' : m;
+let recoveryShown = false;
+function openRecovery(){
+  if (recoveryShown || !USER) return; recoveryShown = true;
+  setTimeout(() => openPassword({recovery:true}), 200);
+}
 async function connect(){
   if (!window.supabase || SB_URL.indexOf('%%') === 0){
     S.mode = 'config'; markLoaded(); showApp(); render(); return;
   }
   sb = window.supabase.createClient(SB_URL, SB_KEY, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}});
-  sb.auth.onAuthStateChange((_e, s) => setUser(s ? s.user : null));
+  sb.auth.onAuthStateChange((e, s) => { setUser(s ? s.user : null); if (e === 'PASSWORD_RECOVERY') openRecovery(); });
   try { const { data } = await sb.auth.getSession(); setUser(data.session ? data.session.user : null); }
-  catch { showAuth('Bağlanılamadı. İnternetini kontrol et.', true); }
+  catch { showAuth('Bağlanılamadı. İnternetini kontrol et.', true); return; }
+  if (RET.err){ USER ? toast(retErrText()) : showAuth(retErrText(), true); }
+  else if (RET.msg){ USER ? toast(retMsgText(RET.msg)) : showAuth(retMsgText(RET.msg)); }
+  else if (USER && RET.type === 'recovery') openRecovery();
+  else if (USER && RET.type === 'signup') toast('E-postan onaylandı. Hoş geldin!');
+  else if (USER && RET.type === 'email_change') toast('E-posta adresin güncellendi.');
 }
-const authBusy = on => { $('#auLogin').disabled = on; $('#auSignup').disabled = on; };
+const authBusy = on => ['#auLogin','#auSignup','#auForgot','#auResend'].forEach(id => $(id).disabled = on);
+const mailErr = m => /seconds|rate|too many/i.test(m) ? 'Az önce gönderildi. Bir dakika bekleyip tekrar dene.'
+  : /sending|smtp|mail/i.test(m) && /error|fail/i.test(m) ? 'E-posta gönderilemedi. Biraz sonra tekrar dene.'
+  : /invalid.*email|email.*invalid|format/i.test(m) ? 'E-posta adresini kontrol et.'
+  : /already been registered|already registered|exists/i.test(m) ? 'Bu e-posta başka bir hesapta kullanılıyor.'
+  : /network|fetch/i.test(m) ? 'Bağlanılamadı. İnternetini kontrol et.' : m;
+const authEmail = () => $('#auEmail').value.trim();
 $('#authForm').onsubmit = async e => {
   e.preventDefault(); if (!sb) return;
   authBusy(true); showAuth('Giriş yapılıyor…');
-  const { error } = await sb.auth.signInWithPassword({email:$('#auEmail').value.trim(), password:$('#auPass').value});
+  const { error } = await sb.auth.signInWithPassword({email:authEmail(), password:$('#auPass').value});
   authBusy(false);
-  if (error) showAuth(/confirm/i.test(error.message) ? 'Önce e-postana gelen onay bağlantısına tıkla.' : /invalid/i.test(error.message) ? 'E-posta ya da şifre yanlış.' : error.message, true);
+  if (!error) return;
+  const unconfirmed = /confirm/i.test(error.message);
+  $('#auResend').hidden = !unconfirmed;
+  showAuth(unconfirmed ? 'E-postan henüz onaylanmamış. Gelen onay bağlantısına tıkla; bulamazsan spam klasörüne bak ya da aşağıdan yeniden gönder.' : /invalid/i.test(error.message) ? 'E-posta ya da şifre yanlış.' : mailErr(error.message), true);
+};
+$('#auForgot').onclick = async () => {
+  if (!sb) return;
+  const email = authEmail();
+  if (!email){ showAuth('Önce yukarıya e-posta adresini yaz, sonra "Şifremi unuttum"a tekrar dokun.', true); $('#auEmail').focus(); return; }
+  authBusy(true); showAuth('Gönderiliyor…');
+  const { error } = await sb.auth.resetPasswordForEmail(email, {redirectTo: RURL});
+  authBusy(false);
+  if (error) return showAuth(mailErr(error.message), true);
+  showAuth(`Bu adrese kayıtlı bir hesap varsa şifre sıfırlama bağlantısı ${email} adresine gönderildi. Bağlantıya tıklayınca yeni şifreni belirleyeceksin. Gelmezse spam klasörüne bak.`);
+};
+$('#auResend').onclick = async () => {
+  if (!sb) return;
+  const email = authEmail();
+  if (!email){ showAuth('Önce e-posta adresini yaz.', true); return; }
+  authBusy(true); showAuth('Gönderiliyor…');
+  const { error } = await sb.auth.resend({type:'signup', email, options:{emailRedirectTo: RURL}});
+  authBusy(false);
+  if (error) return showAuth(mailErr(error.message), true);
+  showAuth(`Onay e-postası ${email} adresine yeniden gönderildi. Gelmezse spam klasörüne bak.`);
 };
 $('#auSignup').onclick = async () => {
   if (!sb) return;
   const email = $('#auEmail').value.trim(), password = $('#auPass').value;
   if (!email || password.length < 6) return showAuth('E-posta ve en az 6 karakterlik bir şifre gir.', true);
   authBusy(true); showAuth('Hesap oluşturuluyor…');
-  const { data, error } = await sb.auth.signUp({email, password, options:{emailRedirectTo: location.origin + location.pathname}});
+  const { data, error } = await sb.auth.signUp({email, password, options:{emailRedirectTo: RURL}});
   authBusy(false);
-  if (error) return showAuth(error.message, true);
-  if (!data.session) showAuth('Hesap oluşturuldu. E-postana gelen onay bağlantısına tıkla, sonra buradan giriş yap.');
+  if (error) return showAuth(mailErr(error.message), true);
+  if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length)
+    return showAuth('Bu e-postayla zaten bir hesap var. Giriş yap ya da "Şifremi unuttum"u kullan.', true);
+  if (!data.session){ $('#auResend').hidden = false; showAuth(`Hesap oluşturuldu. ${email} adresine gelen onay bağlantısına tıkla, sonra buradan giriş yap. Gelmezse spam klasörüne bak.`); }
 };
 const EYE_SVG = '<svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 const pwField = (id, ph, ac) => `<div class="pw"><input type="password" id="${id}" placeholder="${ph}" autocomplete="${ac}" minlength="6"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Şifreyi göster" aria-pressed="false">${EYE_SVG}</button></div>`;
@@ -555,37 +613,84 @@ const authErr = m => /different from the old/i.test(m) ? 'Yeni şifre eskisinden
   : /invalid login|invalid_credentials|invalid/i.test(m) ? 'Mevcut şifre yanlış.'
   : /rate|seconds/i.test(m) ? 'Çok sık denedin. Biraz bekleyip tekrar dene.'
   : /network|fetch/i.test(m) ? 'Bağlanılamadı. İnternetini kontrol et.' : m;
-function openPassword(){
-  openSheet(`<div class="sh-head"><h3>Şifreyi değiştir</h3><button class="btn small ghost" data-close>Kapat</button></div>
-    <p class="sh-meta">${esc(USER && USER.email || '')}</p>
+function openPassword(opt){
+  const rec = !!(opt && opt.recovery);
+  openSheet(`<div class="sh-head"><h3>${rec ? 'Yeni şifre belirle' : 'Şifreyi değiştir'}</h3><button class="btn small ghost" data-close>Kapat</button></div>
+    <p class="sh-meta">${rec ? 'Bağlantı doğrulandı. ' : ''}${esc(USER && USER.email || '')}</p>
     <div class="form">
-      <label class="full">Mevcut şifre${pwField('pwOld', 'Şu anki şifren', 'current-password')}</label>
+      ${rec ? '' : `<label class="full">Mevcut şifre${pwField('pwOld', 'Şu anki şifren', 'current-password')}</label>`}
       <label class="full">Yeni şifre${pwField('pwNew', 'En az 6 karakter', 'new-password')}</label>
       <label class="full">Yeni şifre (tekrar)${pwField('pwNew2', 'Yeni şifreyi tekrar yaz', 'new-password')}</label>
     </div>
     <p class="auth-msg err" id="pwMsg" role="status"></p>
-    <div class="sh-actions"><button class="btn primary" id="pwSave">Şifreyi değiştir</button></div>`, root => {
+    <div class="sh-actions"><button class="btn primary" id="pwSave">${rec ? 'Yeni şifreyi kaydet' : 'Şifreyi değiştir'}</button></div>`, root => {
     bindEyes(root);
     const msg = t => { root.querySelector('#pwMsg').textContent = t || ''; };
-    const btn = root.querySelector('#pwSave');
-    setTimeout(() => { try { root.querySelector('#pwOld').focus(); } catch {} }, 60);
+    const btn = root.querySelector('#pwSave'), label = btn.textContent;
+    setTimeout(() => { try { root.querySelector(rec ? '#pwNew' : '#pwOld').focus(); } catch {} }, 60);
     btn.onclick = async () => {
-      const old = val(root, 'pwOld'), nw = root.querySelector('#pwNew').value, nw2 = root.querySelector('#pwNew2').value;
-      if (!old) return msg('Mevcut şifreni yaz.');
+      const old = rec ? '' : val(root, 'pwOld'), nw = root.querySelector('#pwNew').value, nw2 = root.querySelector('#pwNew2').value;
+      if (!rec && !old) return msg('Mevcut şifreni yaz.');
       if (nw.length < 6) return msg('Yeni şifre en az 6 karakter olmalı.');
       if (nw !== nw2) return msg('Yeni şifreler birbirini tutmuyor.');
-      if (nw === old) return msg('Yeni şifre eskisinden farklı olmalı.');
+      if (!rec && nw === old) return msg('Yeni şifre eskisinden farklı olmalı.');
       if (!sb || !USER) return msg('Bağlantı yok. Uygulamayı yenileyip tekrar dene.');
       btn.disabled = true; btn.textContent = 'Değiştiriliyor…'; msg('');
       try {
-        const chk = await sb.auth.signInWithPassword({email: USER.email, password: old});
-        if (chk.error) throw chk.error;
+        if (!rec){
+          const chk = await sb.auth.signInWithPassword({email: USER.email, password: old});
+          if (chk.error) throw chk.error;
+        }
         const up = await sb.auth.updateUser({password: nw});
         if (up.error) throw up.error;
-        closeSheet(); toast('Şifren değişti');
+        closeSheet(); toast(rec ? 'Yeni şifren kaydedildi' : 'Şifren değişti');
       } catch (e) {
-        btn.disabled = false; btn.textContent = 'Şifreyi değiştir';
+        btn.disabled = false; btn.textContent = label;
         msg(authErr((e && e.message) || ''));
+      }
+    };
+    root.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
+  });
+}
+function openEmail(){
+  const cur = (USER && USER.email) || '';
+  openSheet(`<div class="sh-head"><h3>E-postayı değiştir</h3><button class="btn small ghost" data-close>Kapat</button></div>
+    <div id="emBody">
+      <p class="sh-meta">Şu anki adres: ${esc(cur)}</p>
+      <div class="form">
+        <label class="full">Yeni e-posta<input type="email" id="emNew" placeholder="yeni@ornek.com" autocomplete="email"></label>
+        <label class="full">Mevcut şifre${pwField('emPw', 'Güvenlik için şu anki şifren', 'current-password')}</label>
+      </div>
+      <p class="auth-msg err" id="emMsg" role="status"></p>
+      <div class="sh-actions"><button class="btn primary" id="emSave">Onay bağlantısı gönder</button></div>
+    </div>`, root => {
+    bindEyes(root);
+    const msg = t => { root.querySelector('#emMsg').textContent = t || ''; };
+    const btn = root.querySelector('#emSave');
+    setTimeout(() => { try { root.querySelector('#emNew').focus(); } catch {} }, 60);
+    btn.onclick = async () => {
+      const nw = val(root, 'emNew').toLowerCase(), pw = root.querySelector('#emPw').value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nw)) return msg('Geçerli bir e-posta adresi yaz.');
+      if (nw === cur.toLowerCase()) return msg('Bu zaten şu anki adresin.');
+      if (!pw) return msg('Mevcut şifreni yaz.');
+      if (!sb || !USER) return msg('Bağlantı yok. Uygulamayı yenileyip tekrar dene.');
+      btn.disabled = true; btn.textContent = 'Gönderiliyor…'; msg('');
+      try {
+        const chk = await sb.auth.signInWithPassword({email: cur, password: pw});
+        if (chk.error) throw chk.error;
+        const up = await sb.auth.updateUser({email: nw}, {emailRedirectTo: RURL});
+        if (up.error) throw up.error;
+        if (up.data && up.data.user) USER = up.data.user;
+        root.querySelector('#emBody').innerHTML = `<div class="em-done">
+          <p><b>Onay bağlantısı gönderildi.</b></p>
+          <p>${esc(nw)} adresine gelen bağlantıya tıkla. Güvenlik için ${esc(cur)} adresine de bir bağlantı gelebilir; geldiyse ona da tıkla.</p>
+          <p class="muted">Onaylayana kadar ${esc(cur)} ile giriş yapmaya devam edersin. E-posta gelmezse spam klasörüne bak.</p>
+          <div class="sh-actions"><button class="btn primary" data-close>Tamam</button></div></div>`;
+        root.querySelectorAll('#emBody [data-close]').forEach(b => b.onclick = closeSheet);
+      } catch (e) {
+        btn.disabled = false; btn.textContent = 'Onay bağlantısı gönder';
+        const m = (e && e.message) || '';
+        msg(/invalid login|invalid_credentials/i.test(m) ? 'Mevcut şifre yanlış.' : mailErr(m));
       }
     };
     root.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
@@ -1566,7 +1671,8 @@ function openSettings(){
     <div class="sh-sec">Hesap</div>
     <div class="acct">
       <div class="acct-row"><span class="acct-av" aria-hidden="true">${esc(((USER && USER.email) || '?').charAt(0).toLocaleUpperCase('tr'))}</span><span class="acct-txt"><span class="muted">Giriş yapılan hesap</span><b>${esc(USER && USER.email || '')}</b></span></div>
-      <div class="sh-actions"><button class="btn" id="btnPw">Şifreyi değiştir</button><button class="btn" id="btnOut">Çıkış yap</button></div>
+      ${USER && USER.new_email ? `<p class="acct-pend">Onay bekliyor: ${esc(USER.new_email)}</p>` : ''}
+      <div class="sh-actions"><button class="btn" id="btnPw">Şifreyi değiştir</button><button class="btn" id="btnEm">E-postayı değiştir</button><button class="btn" id="btnOut">Çıkış yap</button></div>
     </div>
     <p class="app-ver">Zam's ${APP_VERSION}</p>`, root => {
     root.querySelectorAll('.row-ed').forEach(row => {
@@ -1610,7 +1716,8 @@ function openSettings(){
     root.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => openTemplateForm(S.templates.find(t => t.id === b.dataset.tpl)));
     root.querySelector('#tplAdd').onclick = () => openTemplateForm(null);
     root.querySelector('#btnOut').onclick = signOut;
-    root.querySelector('#btnPw').onclick = openPassword;
+    root.querySelector('#btnPw').onclick = () => openPassword();
+    root.querySelector('#btnEm').onclick = openEmail;
   });
 }
 
