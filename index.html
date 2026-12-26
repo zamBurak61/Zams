@@ -313,6 +313,10 @@ img{max-width:100%}
 .linkbtn:disabled{opacity:.5;cursor:default}
 .acct-pend{font-size:13px;margin:8px 0 0;color:var(--muted)}
 .em-done p{margin:0 0 10px}
+.acct-del{color:var(--danger);font-weight:500;font-size:13px;margin-top:8px}
+.del-warn{border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);background:color-mix(in srgb,var(--danger) 8%,transparent);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:14px;line-height:1.45}
+.del-warn ul{margin:6px 0 0;padding-left:18px}
+.btn.primary.danger-fill{background:var(--danger);border-color:var(--danger);color:#fff}
 </style>
 </head>
 <body>
@@ -396,7 +400,7 @@ const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
 const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
 const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -694,6 +698,47 @@ function openEmail(){
       }
     };
     root.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
+  });
+}
+function openDelete(){
+  const cur = (USER && USER.email) || '';
+  const n = S.todos.length + S.events.length + S.templates.length;
+  openSheet(`<div class="sh-head"><h3>Hesabı sil</h3><button class="btn small ghost" data-close>Kapat</button></div>
+    <div class="del-warn"><b>Bu işlem geri alınamaz.</b> ${esc(cur)} hesabı ve içindeki her şey kalıcı olarak silinir:
+      <ul><li>tüm işler, etkinlikler ve sabit dersler${n ? ` (${n} kayıt)` : ''}</li><li>kategoriler ve ayarlar</li><li>giriş bilgilerin; bu e-postayla sonra yeniden hesap açabilirsin ama veriler geri gelmez</li></ul>
+    </div>
+    <div class="form">
+      <label class="full">Onaylamak için şifreni yaz${pwField('delPw', 'Şu anki şifren', 'current-password')}</label>
+    </div>
+    <p class="auth-msg err" id="delMsg" role="status"></p>
+    <div class="sh-actions"><button class="btn primary danger-fill" id="delGo">Hesabımı kalıcı olarak sil</button></div>`, root => {
+    bindEyes(root);
+    const msg = t => { root.querySelector('#delMsg').textContent = t || ''; };
+    const btn = root.querySelector('#delGo');
+    btn.onclick = async () => {
+      const pw = root.querySelector('#delPw').value;
+      if (!pw) return msg('Şifreni yaz.');
+      if (!sb || !USER) return msg('Bağlantı yok. Uygulamayı yenileyip tekrar dene.');
+      btn.disabled = true; btn.textContent = 'Siliniyor…'; msg('');
+      try {
+        const chk = await sb.auth.signInWithPassword({email: cur, password: pw});
+        if (chk.error) throw chk.error;
+        const { error } = await sb.rpc('delete_my_account');
+        if (error) throw error;
+        try { localStorage.removeItem(CACHE_KEY); } catch {}
+        closeSheet();
+        try { await sb.auth.signOut({scope: 'local'}); } catch {}
+        setUser(null);
+        showAuth('Hesabın ve tüm verilerin silindi.');
+      } catch (e) {
+        btn.disabled = false; btn.textContent = 'Hesabımı kalıcı olarak sil';
+        const m = (e && e.message) || '';
+        msg(/invalid login|invalid_credentials/i.test(m) ? 'Şifre yanlış.'
+          : /could not find the function|PGRST202|does not exist/i.test(m) ? 'Hesap silme sunucuda henüz açılmamış.'
+          : /network|fetch/i.test(m) ? 'Bağlanılamadı. İnternetini kontrol et.' : 'Silinemedi: ' + m);
+      }
+    };
+    root.querySelector('#delPw').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } };
   });
 }
 async function signOut(){
@@ -1673,6 +1718,7 @@ function openSettings(){
       <div class="acct-row"><span class="acct-av" aria-hidden="true">${esc(((USER && USER.email) || '?').charAt(0).toLocaleUpperCase('tr'))}</span><span class="acct-txt"><span class="muted">Giriş yapılan hesap</span><b>${esc(USER && USER.email || '')}</b></span></div>
       ${USER && USER.new_email ? `<p class="acct-pend">Onay bekliyor: ${esc(USER.new_email)}</p>` : ''}
       <div class="sh-actions"><button class="btn" id="btnPw">Şifreyi değiştir</button><button class="btn" id="btnEm">E-postayı değiştir</button><button class="btn" id="btnOut">Çıkış yap</button></div>
+      <button class="linkbtn acct-del" id="btnDel">Hesabı sil</button>
     </div>
     <p class="app-ver">Zam's ${APP_VERSION}</p>`, root => {
     root.querySelectorAll('.row-ed').forEach(row => {
@@ -1718,6 +1764,7 @@ function openSettings(){
     root.querySelector('#btnOut').onclick = signOut;
     root.querySelector('#btnPw').onclick = () => openPassword();
     root.querySelector('#btnEm').onclick = openEmail;
+    root.querySelector('#btnDel').onclick = openDelete;
   });
 }
 
