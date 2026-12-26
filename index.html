@@ -313,6 +313,23 @@ img{max-width:100%}
 .linkbtn:disabled{opacity:.5;cursor:default}
 .acct-pend{font-size:13px;margin:8px 0 0;color:var(--muted)}
 .em-done p{margin:0 0 10px}
+.nt-dev{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface)}
+.nt-st{margin:0;font-size:15px}
+.nt-ok span{color:#2EA36A;font-weight:700;margin-right:2px}
+.nt-p{margin:4px 0 0;font-size:13px;line-height:1.45}
+.nt-dev .sh-actions{margin-top:12px}
+.nt-note{font-size:13px;margin:-2px 0 10px}
+.nt-list{display:flex;flex-direction:column;gap:8px}
+.nt-row{display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface)}
+.nt-row2{flex-wrap:wrap}
+.nt-row.off .nt-sw span{opacity:.6}
+.nt-sw{display:flex;gap:10px;align-items:flex-start;flex:1 1 180px;min-width:0;cursor:pointer}
+.nt-sw input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent);flex:none}
+.nt-sw span{display:flex;flex-direction:column;gap:2px;font-size:15px}
+.nt-sw small{color:var(--muted);font-size:12.5px;line-height:1.35}
+.nt-row select,.nt-row input[type=time]{min-height:38px;padding:6px 8px;flex:none}
+.nt-pair{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.nt-row select:disabled,.nt-row input:disabled{opacity:.5}
 .acct-del{color:var(--danger);font-weight:500;font-size:13px;margin-top:8px}
 .del-warn{border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);background:color-mix(in srgb,var(--danger) 8%,transparent);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:14px;line-height:1.45}
 .del-warn ul{margin:6px 0 0;padding-left:18px}
@@ -400,7 +417,7 @@ const CAMPUS = {G:{s:'↓',n:'Güney'},K:{s:'↑',n:'Kuzey'},H:{s:'–',n:'Hisar
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9','c10','c11','c12'];
 const COLOR_NAMES = {c1:'Mavi',c2:'Turuncu',c3:'Yeşil',c4:'Mor',c5:'Kırmızı',c6:'Turkuaz',c7:'Hardal',c8:'Gri',c9:'Pembe',c10:'Kahverengi',c11:'Açık yeşil',c12:'Siyah'};
 const nextColor = () => COLORS.find(t => !S.cats.some(c => c.color === t)) || COLORS[S.cats.length % COLORS.length];
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const DURS = [15,30,45,60,90,120,180,240];
 const H0 = 8, H1 = 22;
 
@@ -427,7 +444,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'').slic
 // ---------- state ----------
 const S = { cats:[], templates:[], overrides:{}, events:[], todos:[], mode:'connecting',
   loaded:{meta:false,templates:false,overrides:false,events:false,todos:false},
-  tab:'today', weekOffset:0, filter:'all', collapsed:new Set(['done']), fit:false, fitHour:0 };
+  notif:null, tab:'today', weekOffset:0, filter:'all', collapsed:new Set(['done']), fit:false, fitHour:0 };
 let DB = null, ROOT = null;
 try { S.fit = localStorage.getItem('zams.fit') === '1'; const t = localStorage.getItem('haftam.tab'); if (t) S.tab = t; const c = JSON.parse(localStorage.getItem('zams.collapsed') || 'null'); if (Array.isArray(c)) S.collapsed = new Set(c); } catch {}
 
@@ -448,12 +465,12 @@ function errText(e){
   return 'Kaydedilemedi' + (m ? ': ' + m : '. Tekrar dene.');
 }
 function snapshot(){
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({u:USER && USER.id, cats:S.cats, templates:S.templates, overrides:S.overrides, events:S.events, todos:S.todos})); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({u:USER && USER.id, cats:S.cats, templates:S.templates, overrides:S.overrides, events:S.events, todos:S.todos, notif:S.notif})); } catch {}
 }
 function fromCache(uid){
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (c && c.u === uid){ Object.assign(S, {cats:c.cats||[], templates:c.templates||[], overrides:c.overrides||{}, events:c.events||[], todos:c.todos||[]}); return true; }
+    if (c && c.u === uid){ Object.assign(S, {cats:c.cats||[], templates:c.templates||[], overrides:c.overrides||{}, events:c.events||[], todos:c.todos||[], notif:c.notif||null}); return true; }
   } catch {}
   return false;
 }
@@ -491,9 +508,10 @@ async function loadAll(){
   try { res = await sb.from('planner_docs').select('coll,id,data').range(0, 4999); } catch(e){ res = {error:e}; }
   if (res.error){ S.mode = navigator.onLine ? 'error' : 'offline'; markLoaded(); render(); return; }
   if (pending) return;
-  const next = {cats:[], templates:[], overrides:{}, events:[], todos:[]};
+  const next = {cats:[], templates:[], overrides:{}, events:[], todos:[], notif:null};
   for (const r of res.data){
     if (r.coll === 'meta') next.cats = ((r.data && r.data.categories) || []).map(c => ({...c}));
+    else if (r.coll === 'settings'){ if (r.id === 'notif') next.notif = r.data || null; }
     else if (r.coll === 'overrides') next.overrides[r.id] = {id:r.id, ...r.data};
     else if (next[r.coll]) next[r.coll].push({id:r.id, ...r.data});
   }
@@ -515,10 +533,10 @@ function setUser(u){
   if (!USER){ showAuth(); return; }
   showApp();
   if (changed){
-    S.cats = []; S.templates = []; S.overrides = {}; S.events = []; S.todos = [];
+    S.cats = []; S.templates = []; S.overrides = {}; S.events = []; S.todos = []; S.notif = null;
     Object.keys(S.loaded).forEach(k => S.loaded[k] = false);
     if (fromCache(USER.id)) markLoaded();
-    render(); loadAll();
+    render(); loadAll(); pushResync();
   }
 }
 const RURL = location.origin + location.pathname;
@@ -727,6 +745,7 @@ function openDelete(){
         if (error) throw error;
         try { localStorage.removeItem(CACHE_KEY); } catch {}
         closeSheet();
+        try { const sub = await pushSub(); if (sub) await sub.unsubscribe(); } catch {}
         try { await sb.auth.signOut({scope: 'local'}); } catch {}
         setUser(null);
         showAuth('Hesabın ve tüm verilerin silindi.');
@@ -741,9 +760,173 @@ function openDelete(){
     root.querySelector('#delPw').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } };
   });
 }
+
+// ---------- bildirimler ----------
+const NOTIF_DEF = {ders:{on:true, once:15}, is:{on:true, once:10}, sabah:{on:true, saat:'07:30'}, son:{on:true, ne:'ikisi', saat:'09:00'}};
+const notifCfg = () => { const r = S.notif || {}; const o = {}; for (const k in NOTIF_DEF) o[k] = {...NOTIF_DEF[k], ...(r[k] || {})}; return o; };
+function saveNotif(cfg){
+  let tz = 'Europe/Istanbul'; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch {}
+  S.notif = {...cfg, tz}; snapshot();
+  return write(() => sb.from('planner_docs').upsert({user_id:USER.id, coll:'settings', id:'notif', data:S.notif, updated_at:stamp()}));
+}
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_STANDALONE = (() => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } })();
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('sw')), 6000))]);
+async function pushSub(){ if (!pushSupported()) return null; const reg = await swReady(); return reg.pushManager.getSubscription(); }
+const b64uBytes = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+function deviceName(){
+  const ua = navigator.userAgent;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || IS_IOS ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Cihaz';
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return [os, br].filter(Boolean).join(' · ') + (IS_STANDALONE ? ' (uygulama)' : '');
+}
+async function fnCall(action, extra){
+  if (!sb) throw new Error('Bağlantı yok.');
+  let res;
+  try { res = await sb.functions.invoke('bildirim', {body:{action, ...(extra || {})}}); }
+  catch (e) { throw Object.assign(new Error('Bildirim sunucusuna ulaşılamadı.'), {code:'net'}); }
+  if (res.error){
+    const ctx = res.error.context; let msg = '', ours = false, status = ctx && ctx.status;
+    try { const j = await ctx.json(); ours = !!j.error; msg = j.error || j.message || ''; } catch {}
+    if (status === 404 && !ours) throw Object.assign(new Error('Bildirim sunucusu henüz kurulmamış.'), {code:'noserver'});
+    if (!status) throw Object.assign(new Error('Bildirim sunucusuna ulaşılamadı. Sunucu henüz kurulmamış olabilir.'), {code:'noserver'});
+    throw Object.assign(new Error(msg || res.error.message), {code:'server', status});
+  }
+  return res.data || {};
+}
+async function pushOn(){
+  // İzin isteği dokunuşun hemen ardından gelmeli (iPhone bunu şart koşuyor).
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw Object.assign(new Error(perm === 'denied' ? 'denied' : 'dismissed'), {code:perm});
+  const { publicKey } = await fnCall('key');
+  if (!publicKey) throw new Error('Sunucudan anahtar alınamadı.');
+  const reg = await swReady(), key = b64uBytes(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub){
+    const cur = sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    if (!cur || cur.length !== key.length || cur.some((v, i) => v !== key[i])){ await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key});
+  await fnCall('subscribe', {sub: sub.toJSON(), device: deviceName()});
+  return sub;
+}
+async function pushOff(){
+  const sub = await pushSub(); if (!sub) return;
+  try { if (USER) await fnCall('unsubscribe', {endpoint: sub.endpoint}); } catch {}
+  await sub.unsubscribe();
+}
+async function pushResync(){
+  try {
+    if (!USER || !pushSupported() || Notification.permission !== 'granted') return;
+    const sub = await pushSub(); if (sub) await fnCall('subscribe', {sub: sub.toJSON(), device: deviceName()});
+  } catch {}
+}
+async function pushState(){
+  if (!pushSupported()) return IS_IOS && !IS_STANDALONE ? 'ios-browser' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  try { return (await pushSub()) ? 'on' : 'off'; } catch { return 'unsupported'; }
+}
+const pushErrText = e => {
+  const c = e && e.code;
+  if (c === 'denied') return 'Bildirim izni verilmedi. Tarayıcının site ayarlarından Zam\'s için bildirimlere izin verip tekrar dene.';
+  if (c === 'default' || c === 'dismissed' || (e && e.message === 'dismissed')) return 'İzin penceresi kapatıldı. Tekrar deneyebilirsin.';
+  if (e && e.message === 'sw') return 'Uygulama hazırlanamadı. Sayfayı yenileyip tekrar dene.';
+  return (e && e.message) || 'Bir şeyler ters gitti.';
+};
+const ONCE = [5,10,15,30,60,120];
+const onceOpts = v => ONCE.map(n => `<option value="${n}"${n === Number(v) ? ' selected' : ''}>${n >= 60 ? n/60 + ' saat' : n + ' dk'} önce</option>`).join('');
+function openNotif(){
+  const c = notifCfg();
+  openSheet(`<div class="sh-head"><h3>Bildirimler</h3><button class="btn small ghost" data-close>Kapat</button></div>
+    <div class="nt-dev" id="ntDev"><p class="muted" style="margin:0">Kontrol ediliyor…</p></div>
+    <div class="sh-sec">Hangi bildirimler gelsin?</div>
+    <p class="muted nt-note">Bu seçimler hesabına kaydedilir; bildirimleri açtığın bütün cihazlarda geçerli olur.</p>
+    <div class="nt-list">
+      <div class="nt-row"><label class="nt-sw"><input type="checkbox" data-nt="ders"${c.ders.on ? ' checked' : ''}><span><b>Ders ve etkinlikler</b><small>Başlamadan önce, yer ve kampüs bilgisiyle</small></span></label>
+        <select data-nk="ders.once" aria-label="Ders ve etkinliklerden ne kadar önce">${onceOpts(c.ders.once)}</select></div>
+      <div class="nt-row"><label class="nt-sw"><input type="checkbox" data-nt="is"${c.is.on ? ' checked' : ''}><span><b>Takvimdeki işler</b><small>Saat verdiğin işler başlamadan önce</small></span></label>
+        <select data-nk="is.once" aria-label="İşlerden ne kadar önce">${onceOpts(c.is.once)}</select></div>
+      <div class="nt-row"><label class="nt-sw"><input type="checkbox" data-nt="sabah"${c.sabah.on ? ' checked' : ''}><span><b>Sabah özeti</b><small>Bugünkü dersler, etkinlikler ve işler; boş günlerde gelmez</small></span></label>
+        <input type="time" data-nk="sabah.saat" value="${esc(c.sabah.saat)}" aria-label="Sabah özeti saati"></div>
+      <div class="nt-row nt-row2"><label class="nt-sw"><input type="checkbox" data-nt="son"${c.son.on ? ' checked' : ''}><span><b>Son tarih hatırlatması</b><small>Son tarihi gelen, bitmemiş işler</small></span></label>
+        <div class="nt-pair"><select data-nk="son.ne" aria-label="Ne zaman">
+          <option value="once"${c.son.ne === 'once' ? ' selected' : ''}>1 gün önce</option>
+          <option value="gun"${c.son.ne === 'gun' ? ' selected' : ''}>Son gün</option>
+          <option value="ikisi"${c.son.ne === 'ikisi' ? ' selected' : ''}>1 gün önce ve son gün</option></select>
+          <input type="time" data-nk="son.saat" value="${esc(c.son.saat)}" aria-label="Son tarih hatırlatması saati"></div></div>
+    </div>`, root => {
+    const cfg = notifCfg();
+    const sync = () => root.querySelectorAll('[data-nt]').forEach(cb => {
+      cb.closest('.nt-row').querySelectorAll('[data-nk]').forEach(x => x.disabled = !cb.checked);
+      cb.closest('.nt-row').classList.toggle('off', !cb.checked);
+    });
+    let tmr = 0; const later = () => { clearTimeout(tmr); tmr = setTimeout(() => saveNotif(cfg), 400); };
+    root.querySelectorAll('[data-nt]').forEach(cb => cb.onchange = () => { cfg[cb.dataset.nt].on = cb.checked; sync(); later(); });
+    root.querySelectorAll('[data-nk]').forEach(x => x.onchange = () => {
+      const [k, f] = x.dataset.nk.split('.');
+      if (x.type === 'time' && !x.value) { x.value = cfg[k][f]; return; }
+      cfg[k][f] = f === 'once' ? Number(x.value) : x.value; later();
+    });
+    sync();
+    const dev = root.querySelector('#ntDev');
+    let busy = false, err = '';
+    const paint = async () => {
+      const st = await pushState();
+      const name = esc(deviceName());
+      const msg = err ? `<p class="auth-msg err" style="margin:8px 0 0">${esc(err)}</p>` : '';
+      const H = {
+        'ios-browser': `<p class="nt-st"><b>iPhone'da önce ana ekrana ekle</b></p><p class="muted nt-p">Apple, bildirimlere sadece ana ekrana eklenmiş uygulamalarda izin veriyor. Safari'de alttaki <b>Paylaş</b> düğmesine dokun, <b>Ana Ekrana Ekle</b>'yi seç. Sonra ana ekrandaki Zam's simgesinden aç ve bu sayfaya tekrar gel.</p>`,
+        'unsupported': `<p class="nt-st"><b>Bu tarayıcı bildirimleri desteklemiyor</b></p><p class="muted nt-p">Android ve bilgisayarda Chrome ya da Edge, iPhone'da ana ekrana eklenmiş Zam's ile çalışır.</p>`,
+        'denied': `<p class="nt-st"><b>Bu cihazda bildirim izni kapalı</b></p><p class="muted nt-p">Tarayıcının ya da telefonun ayarlarından Zam's için bildirimlere izin ver, sonra bu sayfayı yeniden aç.</p>`,
+        'off': `<p class="nt-st">Bu cihaza bildirim <b>gelmiyor</b></p><p class="muted nt-p">${name}</p>${msg}<div class="sh-actions"><button class="btn primary" id="ntOn">Bu cihazda bildirimleri aç</button></div>`,
+        'on': `<p class="nt-st nt-ok"><span aria-hidden="true">✓</span> Bu cihaza bildirim <b>geliyor</b></p><p class="muted nt-p">${name}</p>${msg}<div class="sh-actions"><button class="btn primary" id="ntTest">Deneme bildirimi gönder</button><button class="btn" id="ntOff">Bu cihazda kapat</button></div>`,
+      };
+      dev.innerHTML = H[st] || H.unsupported;
+      const on = dev.querySelector('#ntOn'), off = dev.querySelector('#ntOff'), test = dev.querySelector('#ntTest');
+      if (on) on.onclick = async () => {
+        if (busy) return; busy = true; err = ''; on.disabled = true; on.textContent = 'Açılıyor…';
+        try { await pushOn(); if (!S.notif) await saveNotif(cfg); toast('Bildirimler bu cihazda açıldı'); }
+        catch (e) { err = pushErrText(e); }
+        busy = false; paint();
+      };
+      if (off) off.onclick = async () => {
+        if (busy) return; busy = true; err = ''; off.disabled = true;
+        try { await pushOff(); toast('Bu cihaza artık bildirim gelmeyecek'); } catch (e) { err = pushErrText(e); }
+        busy = false; paint();
+      };
+      if (test) test.onclick = async () => {
+        if (busy) return; busy = true; err = ''; test.disabled = true; test.textContent = 'Gönderiliyor…';
+        try {
+          const sub = await pushSub();
+          const r = await fnCall('test', {endpoint: sub && sub.endpoint});
+          if (!r.ok) throw new Error('Bildirim gönderilemedi. Bu cihazda bildirimleri kapatıp yeniden aç.');
+          toast('Gönderildi; birkaç saniye içinde gelmeli');
+        } catch (e) { err = e.code === 'server' && e.status === 404 ? 'Bu cihaz kayıtlı görünmüyor. Kapatıp yeniden aç.' : pushErrText(e); }
+        busy = false; paint();
+      };
+    };
+    paint();
+  });
+}
+// Bildirime dokununca: ?d=YYYY-AA-GG o günü açar.
+function openDay(ds){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ds || '')) return;
+  if (ds === todayStr()) S.tab = 'today';
+  else { S.tab = 'week'; S.weekOffset = Math.round((weekStart(parseYmd(ds)) - weekStart(new Date())) / (7 * 864e5)); }
+  closeSheet(); window.scrollTo(0, 0); render();
+}
+(() => {
+  const d = new URLSearchParams(location.search).get('d');
+  if (d){ try { history.replaceState(null, '', location.pathname + location.hash); } catch {} setTimeout(() => openDay(d), 0); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'open'){ try { openDay(new URL(e.data.url).searchParams.get('d')); } catch {} }
+  });
+})();
 async function signOut(){
   try { localStorage.removeItem(CACHE_KEY); } catch {}
   closeSheet();
+  await Promise.race([pushOff().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
   if (sb) await sb.auth.signOut();
   setUser(null);
 }
@@ -1713,6 +1896,9 @@ function openSettings(){
     <div class="sh-sec">Sabit etkinlikler · her hafta</div>
     ${tpls.length ? tpls.map(t => `<button class="tpl-row" data-tpl="${t.id}" style="${ccVar(t.cat)}"><i class="dot"></i><span class="mono">${DSHORT[t.day]} ${t.start}–${t.end}</span><span>${esc(t.title)}${t.location?` <span class="muted mono">${esc(placeTxt(t.location,t.campus))}</span>`:''}</span></button>`).join('') : '<p class="muted">Henüz sabit yok.</p>'}
     <div class="sh-actions"><button class="btn primary" id="tplAdd">Sabit ekle</button></div>
+    <div class="sh-sec">Bildirimler</div>
+    <p class="muted" style="margin:0 0 8px;font-size:14px">Ders ve iş hatırlatmaları, sabah özeti, son tarih uyarıları.</p>
+    <div class="sh-actions"><button class="btn" id="btnNotif">Bildirim ayarları</button></div>
     <div class="sh-sec">Hesap</div>
     <div class="acct">
       <div class="acct-row"><span class="acct-av" aria-hidden="true">${esc(((USER && USER.email) || '?').charAt(0).toLocaleUpperCase('tr'))}</span><span class="acct-txt"><span class="muted">Giriş yapılan hesap</span><b>${esc(USER && USER.email || '')}</b></span></div>
@@ -1765,6 +1951,7 @@ function openSettings(){
     root.querySelector('#btnPw').onclick = () => openPassword();
     root.querySelector('#btnEm').onclick = openEmail;
     root.querySelector('#btnDel').onclick = openDelete;
+    root.querySelector('#btnNotif').onclick = openNotif;
   });
 }
 
